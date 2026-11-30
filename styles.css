@@ -97,3 +97,15 @@ dialog::backdrop{background:rgba(0,0,0,.4)}
 .big{font-family:Outfit,sans-serif;font-size:44px;font-weight:700;line-height:1}
 .kidrow{display:grid;grid-template-columns:56px minmax(0,1.4fr) minmax(0,.7fr) minmax(0,1.2fr) auto;gap:8px;align-items:end}
 @media(max-width:600px){.kidrow{grid-template-columns:56px minmax(0,1fr) 80px}.kidrow .sch{grid-column:2/4}.kidrow .del{grid-column:1/-1}}
+/* QA fixes: long words wrap, phone-friendly import review, bigger tap targets */
+.item .ti,.item .me,.kv dd,.dlg h2,.panel h3,.rcard{overflow-wrap:anywhere;min-width:0}
+.rcards{display:grid;gap:10px;margin-top:12px;grid-template-columns:repeat(auto-fill,minmax(min(100%,320px),1fr))}
+.rcard{border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:8px}
+.rcard.no{opacity:.55}
+.rcard label{display:flex;flex-direction:column;gap:4px;font-size:14px;font-weight:600}
+.rcard label.rdate{flex-direction:row;align-items:center;gap:10px;font-size:15px}
+.rcard input:not([type=checkbox]),.rcard select{width:100%;box-sizing:border-box}
+.rcard .days label{flex-direction:row;font-weight:500}
+.chip,.btn.sm{min-height:44px}
+.btn.sm.favx{min-height:44px;min-width:44px;padding:0;border:0;justify-content:center}
+select{max-width:100%;text-overflow:ellipsis}

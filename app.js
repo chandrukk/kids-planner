@@ -12,13 +12,13 @@ const pad2=n=>String(n).padStart(2,'0');
 const ymd=d=>d.getFullYear()+'-'+pad2(d.getMonth()+1)+'-'+pad2(d.getDate());
 const pd=s=>{const[y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d)};
 const addD=(s,n)=>{const d=pd(s);d.setDate(d.getDate()+n);return ymd(d)};
-const todayS=()=>ymd(new Date());
+const todayS=()=>{try{return new Intl.DateTimeFormat('en-CA',{timeZone:TZ,year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())}catch(e){return ymd(new Date())}};
 const mon=s=>{const d=pd(s);const w=(d.getDay()+6)%7;return addD(s,-w)};
 const fmtDay=s=>pd(s).toLocaleDateString('en-US',{weekday:'long',month:'short',day:'numeric'});
 const fmtShort=s=>pd(s).toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'});
 const fmtT=t=>{if(!t)return '';let[h,m]=t.split(':').map(Number);const ap=h>=12?'pm':'am';h=h%12||12;return h+(m?':'+pad2(m):'')+ap};
 const toMin=t=>{const[h,m]=t.split(':').map(Number);return h*60+m};
-const leadTxt=m=>m>=1440?(m/1440)+(m===1440?' day':' days'):m>=60?(m/60)+(m===60?' hour':' hours'):m+' min';
+const leadTxt=m=>(m=+m||0)>=1440?(m/1440)+(m===1440?' day':' days'):m>=60?(m/60)+(m===60?' hour':' hours'):m+' min';
 
 let S={v:1,kids:[],programs:[],events:[],lunch:{},fav:[],lead:{}};
 let canEdit=true,db=null,ref=null,mode='local',loaded=false,ready=false,loadErr='';
@@ -47,20 +47,32 @@ function norm(x){
   if(typeof o.lead!=='object'||!o.lead)o.lead={};
   const D=/^\d{4}-\d{2}-\d{2}$/,T=/^\d{2}:\d{2}$/;
   o.events=o.events.filter(e=>e&&typeof e==='object'&&D.test(e.date)).map(e=>Object.assign({},e,{endDate:D.test(e.endDate||'')?e.endDate:'',start:T.test(e.start||'')?e.start:'',end:T.test(e.end||'')?e.end:'',kids:Array.isArray(e.kids)?e.kids:[],skip:Array.isArray(e.skip)?e.skip.filter(x=>D.test(x)):[],rep:e.rep&&Array.isArray(e.rep.days)?{days:e.rep.days.map(Number).filter(x=>x>=0&&x<7),until:D.test(e.rep.until||'')?e.rep.until:'',count:+e.rep.count||0}:null}));
-  o.kids=o.kids.filter(k=>k&&k.id).map(k=>Object.assign({},k,{color:/^#[0-9a-f]{6}$/i.test(k.color||'')?k.color:'#888888'}));
+  o.events=o.events.map(e=>Object.assign(e,{id:String(e.id||uid()),title:String(e.title??''),cat:own(CATS,e.cat)?e.cat:'other',program:typeof e.program==='string'?e.program:'',place:String(e.place??''),notes:String(e.notes??''),kids:e.kids.map(String)}));
+  o.events.forEach(e=>{if(e.rep){e.rep.interval=Math.max(1,Math.min(8,parseInt(e.rep.interval,10)||1));if(!e.rep.days.length)e.rep=null}});
+  o.programs=o.programs.filter(p=>p&&typeof p==='object'&&p.id).map(p=>({id:String(p.id),name:String(p.name??'Program')}));
+  o.fav=o.fav.filter(f=>typeof f==='string'&&f.trim());
+  const L={};Object.entries(o.lunch).forEach(([w,v])=>{if(/^\d{4}-\d{2}-\d{2}$/.test(w)&&v&&typeof v==='object'){L[w]={};Object.entries(v).forEach(([k,a])=>{if(Array.isArray(a))L[w][k]=[0,1,2,3,4].map(i=>typeof a[i]==='string'?a[i]:'')})}});o.lunch=L;
+  const LD={};Object.entries(o.lead).forEach(([c,a])=>{if(own(CATS,c)&&Array.isArray(a))LD[c]=a.map(Number).filter(n=>Number.isFinite(n)&&n>0&&n<=43200)});o.lead=LD;
+  o.kids=o.kids.filter(k=>k&&typeof k==='object'&&k.id).map(k=>Object.assign({},k,{id:String(k.id),name:String(k.name??'Kid'),grade:String(k.grade??''),school:String(k.school??''),color:/^#[0-9a-f]{6}$/i.test(k.color||'')?k.color:'#888888'}));
   return o;
 }
 function boot(){
   loadLocal();
   if('serviceWorker' in navigator){try{navigator.serviceWorker.register('sw.js').catch(()=>{})}catch(e){}}
 }
-function loadLocal(){try{const r=localStorage.getItem('kidsplanner');if(r)S=norm(JSON.parse(r))}catch(e){}loaded=true;render()}
+function loadLocal(){let r=null;try{r=localStorage.getItem('kidsplanner')}catch(e){}
+  if(r){try{S=norm(JSON.parse(r))}catch(e){try{localStorage.setItem('kidsplanner-damaged-'+Date.now(),r)}catch(x){}S=norm({});loadErr='Your saved planner could not be read, so it was set aside on this phone. Restore a backup file from the Family tab.'}}
+  loaded=true;safeRender()}
+function safeRender(){try{render()}catch(e){console.error(e);try{localStorage.setItem('kidsplanner-damaged-'+Date.now(),JSON.stringify(S))}catch(x){}S=norm({});loadErr='Something in the saved planner was broken. Restore a backup file from the Family tab.';render()}}
+function flushNow(){if(saveTimer){clearTimeout(saveTimer);saveTimer=null}if(dirty&&mode!=='db'){try{localStorage.setItem('kidsplanner',JSON.stringify(S))}catch(e){}dirty=false}}
+addEventListener('pagehide',flushNow);document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')flushNow()});
 
 /* ---------- model ---------- */
 const kid=id=>S.kids.find(k=>k.id===id);
 const prog=id=>S.programs.find(p=>p.id===id);
 const kidColor=id=>(kid(id)||{}).color||'#999';
-const leadFor=c=>(S.lead[c]&&Array.isArray(S.lead[c]))?S.lead[c]:(LEAD_DEF[c]||[60]);
+const own=(o,k)=>Object.prototype.hasOwnProperty.call(o,k);
+const leadFor=c=>(own(S.lead,c)&&Array.isArray(S.lead[c]))?S.lead[c]:(own(LEAD_DEF,c)?LEAD_DEF[c]:[60]);
 function blockedDates(){
   const m={};
   S.events.filter(e=>e.cat==='break'&&e.program).forEach(e=>{let d=e.date;const end=e.endDate&&e.endDate>e.date?e.endDate:e.date;let n=0;while(d<=end&&n<120){(m[e.program]=m[e.program]||new Set()).add(d);d=addD(d,1);n++}});
@@ -70,10 +82,10 @@ function occ(from,to){
   const out=[],bl=blockedDates();
   for(const e of S.events){
     if(e.rep&&e.rep.days&&e.rep.days.length){
-      let d=e.date,n=0,i=0;const until=e.rep.until||'9999-12-31',max=e.rep.count||0;
-      while(d<=to&&d<=until&&i<800){
+      let d=e.date,n=0,i=0;const until=e.rep.until||'9999-12-31',max=e.rep.count||0,iv=e.rep.interval||1,w0=mon(e.date);
+      while(d<=to&&d<=until&&i<3000){
         i++;
-        if(e.rep.days.includes(pd(d).getDay())){
+        if(e.rep.days.includes(pd(d).getDay())&&(iv===1||Math.round((pd(mon(d))-pd(w0))/6048e5)%iv===0)){
           n++;if(max&&n>max)break;
           if(d>=from){
             const skipped=(e.skip||[]).includes(d);
@@ -97,7 +109,7 @@ function occ(from,to){
   return vis;
 }
 function startDate(o){const[y,m,d]=o.date.split('-').map(Number);if(!o.e.start)return new Date(y,m-1,d,8,0);const[h,mi]=o.e.start.split(':').map(Number);return new Date(y,m-1,d,h,mi)}
-function headsUp(o){if(o.off)return false;const now=Date.now(),st=startDate(o).getTime();if(st<now)return false;return leadFor(o.e.cat).some(l=>now>=st-l*60000)}
+function headsUp(o){if(o.off||(o.multi&&!o.first))return false;const now=Date.now(),st=startDate(o).getTime();if(st<now)return false;return leadFor(o.e.cat).some(l=>now>=st-l*60000)}
 
 /* ---------- google calendar link ---------- */
 function gcal(e,date){
@@ -111,7 +123,7 @@ function gcal(e,date){
   if(e.place)p.set('location',e.place);
   if(e.rep&&e.rep.days&&e.rep.days.length&&!date){
     const by=e.rep.days.map(d=>['SU','MO','TU','WE','TH','FR','SA'][d]).join(',');
-    let r='RRULE:FREQ=WEEKLY;BYDAY='+by;if(e.rep.count)r+=';COUNT='+e.rep.count;else if(e.rep.until)r+=';UNTIL='+(e.start?addD(e.rep.until,1).replace(/-/g,'')+'T045959Z':e.rep.until.replace(/-/g,''));
+    let r='RRULE:FREQ=WEEKLY;'+((e.rep.interval||1)>1?'INTERVAL='+e.rep.interval+';':'')+'BYDAY='+by;if(e.rep.count)r+=';COUNT='+e.rep.count;else if(e.rep.until)r+=';UNTIL='+(e.start?addD(e.rep.until,1).replace(/-/g,'')+'T045959Z':e.rep.until.replace(/-/g,''));
     p.set('recur',r);
   }
   return 'https://calendar.google.com/calendar/render?'+p.toString();
@@ -169,7 +181,7 @@ function vMonth(){
   const first=monthCur+'-01',gs=mon(first),list=occ(gs,addD(gs,41)),t=todayS();
   const title=pd(first).toLocaleDateString('en-US',{month:'long',year:'numeric'});
   let g='<div class="month">'+['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(x=>`<div class="h">${x}</div>`).join('');
-  for(let i=0;i<42;i++){const d=addD(gs,i);if(i===35&&d.slice(0,7)!==monthCur)break;const ds=list.filter(o=>o.date===d&&!o.off);
+  for(let i=0;i<42;i++){const d=addD(gs,i);if(i>=28&&i%7===0&&d.slice(0,7)!==monthCur)break;const ds=list.filter(o=>o.date===d&&!o.off);
     const dots=ds.slice(0,8).map(o=>`<span class="dot" style="background:${esc((o.e.kids||[]).length?kidColor(o.e.kids[0]):'var(--mute)')}"></span>`).join('');
     const key=ds.find(o=>['exam','break','school','meeting'].includes(o.e.cat));
     g+=`<button data-md="${esc(d)}" class="${d.slice(0,7)!==monthCur?'out':''}${d===monthSel?' sel':''}${d===t?' tod':''}"><b>${pd(d).getDate()}</b><span class="ds">${dots}</span>${key?`<span class="mt">${esc(key.e.title)}</span>`:''}</button>`}
@@ -184,12 +196,12 @@ function vLunch(){
   for(let w=0;w<5;w++){const d=addD(lunchWeek,w);h+=`<tr><td><b>${WD[pd(d).getDay()]}</b> <span class="sub">${pd(d).getDate()}</span></td>${S.kids.map(k=>{const v=(L[k.id]||[])[w]||'';return ro?`<td>${esc(v)||'<span class="sub">Not set</span>'}</td>`:`<td><input list="favs" data-lunch="${esc(k.id)}" data-w="${w}" value="${esc(v)}" aria-label="${esc(k.name)} ${WD[pd(d).getDay()]} lunch" placeholder="Pick or type"></td>`}).join('')}</tr>`}
   h+='</tbody></table></div>';
   if(!ro)h+=`<div class="row" style="margin-top:14px"><button class="btn" data-act="copylunch">Copy last week</button><button class="btn" data-act="clearlunch">Clear this week</button></div>
-  <div class="panel" style="margin-top:22px"><h3>Favorite lunches</h3><p class="sub">These show up as choices in every box. New lunches you type are added here automatically.</p><div class="row">${S.fav.map((f,i)=>`<span class="chip" style="cursor:default">${esc(f)} <button class="btn sm" style="min-height:24px;padding:0 6px;border:0" data-delfav="${i}" aria-label="Remove ${esc(f)}">×</button></span>`).join('')||'<span class="sub">None yet</span>'}</div><form class="row" data-form="fav"><input name="f" placeholder="Add a favorite, like pasta salad" style="flex:1;min-width:200px"><button class="btn">Add</button></form></div>`;
+  <div class="panel" style="margin-top:22px"><h3>Favorite lunches</h3><p class="sub">These show up as choices in every box. New lunches you type are added here automatically.</p><div class="row">${S.fav.map((f,i)=>`<span class="chip" style="cursor:default">${esc(f)} <button class="btn sm favx" data-delfav="${i}" aria-label="Remove ${esc(f)}">×</button></span>`).join('')||'<span class="sub">None yet</span>'}</div><form class="row" data-form="fav"><input name="f" aria-label="New favorite lunch" placeholder="Add a favorite, like pasta salad" style="flex:1;min-width:200px"><button class="btn">Add</button></form></div>`;
   return h;
 }
 function vForm(e){
   const x=e||{title:'',kids:filter.size?[...filter]:S.kids.length===1?[S.kids[0].id]:[],program:'',cat:'class',date:todayS(),endDate:'',start:'',end:'',place:'',notes:'',rep:null};
-  const r=x.rep||{days:[],until:'',count:0};
+  const r=x.rep||{days:[],until:'',count:0,interval:1};
   return `<form class="form" data-form="event" data-id="${esc(e?e.id:'')}">
   ${e?'':'<h2 class="full">Add an event</h2>'}
   <label class="full">What<input name="title" required value="${esc(x.title)}" placeholder="RSM math class"></label>
@@ -201,22 +213,22 @@ function vForm(e){
   <label>Starts<input type="time" name="start" value="${esc(x.start)}"></label>
   <label>Ends<input type="time" name="end" value="${esc(x.end)}"></label>
   <label class="full">Where<input name="place" value="${esc(x.place)}" placeholder="RSM Edison"></label>
-  <div class="full panel"><label class="ck"><input type="checkbox" name="repeat" ${x.rep?'checked':''}> Repeats every week</label>
+  <div class="full panel"><label class="ck"><input type="checkbox" name="repeat" ${x.rep?'checked':''}> Repeats weekly</label>
     <div class="days">${[1,2,3,4,5,6,0].map(d=>`<label><input type="checkbox" name="days" value="${d}" ${r.days.includes(d)?'checked':''}>${WD[d]}</label>`).join('')}</div>
-    <div class="form"><label>Until<input type="date" name="until" value="${esc(r.until)}"></label><label>Or number of sessions<input type="number" min="0" max="200" name="count" value="${r.count||''}" placeholder="6"></label></div>
+    <div class="form"><label>Until<input type="date" name="until" value="${esc(r.until)}"></label><label>Or number of sessions<input type="number" min="0" max="200" name="count" value="${r.count||''}" placeholder="e.g. 10"></label><label>Every<select name="interval">${[1,2,3,4].map(n=>`<option value="${n}" ${(r.interval||1)===n?'selected':''}>${n===1?'week':n+' weeks'}</option>`).join('')}</select></label></div>
     <p class="sub">"No class or break" dates in the same program skip these sessions automatically.</p></div>
   <label class="full">Notes<textarea name="notes" style="min-height:80px" placeholder="Bring calculator">${esc(x.notes)}</textarea></label>
   <div class="full row"><button class="btn pri">${e?'Save changes':'Add event'}</button>${e?'<button type="button" class="btn" data-act="close">Cancel</button>':''}</div></form>`;
 }
 function vImport(){
   let h=`<div class="cols"><div class="sect"><h2>Paste dates from an email</h2><p class="sub">Paste a newsletter like RSM's "Important Dates". Each line that starts with a date becomes an event you can review before saving.</p>
-  <textarea id="paste" placeholder="November 5: CML for Gr 4-9; Round 1&#10;November 8: Diwali. No classes&#10;November 25 - 28: Thanksgiving Break"></textarea>
+  <textarea id="paste" aria-label="Pasted newsletter text" placeholder="November 5: CML for Gr 4-9; Round 1&#10;November 8: Diwali. No classes&#10;November 25 - 28: Thanksgiving Break"></textarea>
   <label>From program<select id="impprog"><option value="">None</option>${S.programs.map(p=>`<option value="${esc(p.id)}" ${importProg===p.id?'selected':''}>${esc(p.name)}</option>`).join('')}</select></label>
   <div class="row"><button class="btn pri" data-act="parse">Read dates</button></div></div>
-  <div class="sect"><h2>Or load a calendar file</h2><p class="sub">School districts often offer an .ics calendar file. Download it on your phone, then pick it here.</p><input type="file" id="icsfile" accept=".ics,text/calendar"></div></div>`;
+  <div class="sect"><h2>Or load a calendar file</h2><p class="sub">School districts often offer an .ics calendar file. Download it on your phone, then pick it here.</p><input type="file" id="icsfile" aria-label="Calendar file" accept=".ics,text/calendar"></div></div>`;
   if(importRows.length){
     const n=importRows.filter(r=>r.on).length;
-    h+=`<div class="sect"><div class="spread"><h2>Review ${importRows.length} dates</h2><button class="btn pri" data-act="saveimport" ${n?'':'disabled'}>Save ${n} event${n===1?'':'s'}</button></div><p class="sub">Unticked rows are skipped. Rows for grades none of your kids are in start unticked.</p><div class="scroll"><table class="review"><thead><tr><th></th><th>Date</th><th>Event</th><th>Type</th><th>For</th></tr></thead><tbody>${importRows.map((r,i)=>`<tr class="${r.on?'':'no'}"><td><input type="checkbox" data-ir="${i}" ${r.on?'checked':''} aria-label="Keep"></td><td style="white-space:nowrap">${esc(fmtShort(r.date))}${r.endDate?'<br><span class="sub">to '+esc(fmtShort(r.endDate))+'</span>':''}${r.start?'<br><span class="sub">'+fmtT(r.start)+'</span>':''}</td><td><input data-it="${i}" value="${esc(r.title)}" aria-label="Title"></td><td><select data-ic="${i}" aria-label="Type">${Object.entries(CATS).map(([k,v])=>`<option value="${k}" ${r.cat===k?'selected':''}>${v}</option>`).join('')}</select></td><td><div class="days">${S.kids.map(k=>`<label><input type="checkbox" data-ik="${i}" value="${esc(k.id)}" ${r.kids.includes(k.id)?'checked':''}>${esc(k.name)}</label>`).join('')}</div></td></tr>`).join('')}</tbody></table></div></div>`;
+    h+=`<div class="sect"><div class="spread"><h2>Review ${importRows.length} dates</h2><button class="btn pri" data-act="saveimport" ${n?'':'disabled'}>Save ${n} event${n===1?'':'s'}</button></div><p class="sub">Unticked rows are skipped. Rows for grades none of your kids are in start unticked. Rows already in the planner start unticked too.</p>${!importProg&&importRows.some(r=>r.on&&r.cat==='break')?'<div class="note warn">Pick the program these dates are from (above), or the "No class" dates won\'t skip its weekly classes.</div>':''}<div class="rcards">${importRows.map((r,i)=>{const yr=d=>esc(fmtShort(d))+(d.slice(0,4)!==todayS().slice(0,4)?', '+d.slice(0,4):'');return `<div class="rcard${r.on?'':' no'}"><label class="ck rdate"><input type="checkbox" data-ir="${i}" ${r.on?'checked':''} aria-label="Keep this date"><b>${yr(r.date)}${r.endDate?' to '+yr(r.endDate):''}</b>${r.start?' <span class="sub">'+fmtT(r.start)+'</span>':''}${r.rep?' <span class="sub">weekly</span>':''}${r.dup?' <span class="tag">Already added</span>':''}</label><label>Event<input data-it="${i}" value="${esc(r.title)}"></label><label>Type<select data-ic="${i}">${Object.entries(CATS).map(([k,v])=>`<option value="${k}" ${r.cat===k?'selected':''}>${v}</option>`).join('')}</select></label>${S.kids.length?`<div class="days">${S.kids.map(k=>`<label><input type="checkbox" data-ik="${i}" value="${esc(k.id)}" ${r.kids.includes(k.id)?'checked':''}>${esc(k.name)}</label>`).join('')}</div>`:''}</div>`}).join('')}</div></div>`;
   }
   return h;
 }
@@ -225,15 +237,15 @@ function vFamily(){
   let h=`<div class="sect"><h2>Kids</h2>`;
   if(ro)h+=S.kids.map(k=>`<div class="row"><span class="dot" style="background:${esc(k.color)}"></span><b>${esc(k.name)}</b><span class="sub">Grade ${esc(k.grade||'?')} ${esc(k.school||'')}</span></div>`).join('');
   else{h+=S.kids.map(k=>`<div class="kidrow" data-kid="${esc(k.id)}"><label>Color<input type="color" data-kf="color" value="${esc(k.color)}"></label><label>Name<input data-kf="name" value="${esc(k.name)}"></label><label>Grade<input data-kf="grade" value="${esc(k.grade||'')}" placeholder="4 or K"></label><label class="sch">School<input data-kf="school" value="${esc(k.school||'')}" placeholder="School name"></label><button class="btn sm bad del" data-delkid="${esc(k.id)}">Remove</button></div>`).join('');
-  h+=`<form class="row" data-form="kid"><input name="name" placeholder="Kid's name" required style="flex:2;min-width:160px"><input name="grade" placeholder="Grade" style="flex:1;min-width:80px"><button class="btn pri">Add kid</button></form>`}
+  h+=`<form class="row" data-form="kid"><input name="name" aria-label="Kid's name" placeholder="Kid's name" required style="flex:2;min-width:160px"><input name="grade" aria-label="Grade" placeholder="Grade" style="flex:1;min-width:80px"><button class="btn pri">Add kid</button></form>`}
   h+=`</div><div class="sect"><h2>Programs</h2><p class="sub">Group a provider's classes and exams, like RSM, soccer or piano. Its "No class" dates skip its weekly sessions.</p>`;
   const nowS=todayS(),list=occ(nowS,addD(nowS,90));
   h+=S.programs.map(p=>{const next=list.filter(o=>o.e.program===p.id&&!o.off&&(!o.multi||o.first)).slice(0,4);return `<div class="panel"><div class="spread"><h3>${esc(p.name)}</h3>${ro?'':`<button class="btn sm bad" data-delprog="${esc(p.id)}">Remove</button>`}</div><div class="list">${next.length?next.map(o=>itemHTML(o,true)).join(''):'<div class="empty">No upcoming dates</div>'}</div></div>`}).join('');
-  if(!ro)h+=`<form class="row" data-form="prog"><input name="name" placeholder="Program name, like RSM Edison" required style="flex:1;min-width:200px"><button class="btn pri">Add program</button></form>`;
+  if(!ro)h+=`<form class="row" data-form="prog"><input name="name" aria-label="Program name" placeholder="Program name, like RSM Edison" required style="flex:1;min-width:200px"><button class="btn pri">Add program</button></form>`;
   h+='</div>';
   if(!ro){h+=`<div class="sect"><h2>Reminders</h2><p class="sub">How long before each type of event your phone alerts you, and when it shows as "Coming up" in the app. Alerts are set when you add events to iPhone Calendar, so change these first.</p><div class="scroll"><table><tbody>${Object.entries(CATS).filter(([k])=>k!=='break').map(([k,v])=>`<tr><td>${v}</td><td><select data-lead="${k}" aria-label="${v} reminder">${[[],[30],[60],[120],[1440],[1440,60],[2880],[10080]].map(a=>`<option value="${a.join(',')}" ${a.join(',')===leadFor(k).join(',')?'selected':''}>${a.length?a.map(leadTxt).join(' and ')+' before':'No reminder'}</option>`).join('')}</select></td></tr>`).join('')}</tbody></table></div></div>
   <div class="sect"><h2>iPhone Calendar</h2><p class="sub">Adds every upcoming event and series, with alerts and without the no-class dates. Make a shared calendar called "Kids" in the Calendar app, share it with your wife, and pick it when iPhone asks. Adding twice makes duplicates, so delete the old copies first if you add everything again.</p><div class="row"><button class="btn pri" data-act="icsall">Add everything to iPhone Calendar</button></div></div>
-  <div class="sect"><h2>Backup</h2><p class="sub">Your planner is saved on this phone only. Save a backup file now and then (to Files or iCloud Drive), and use it to move to a new phone. Restoring replaces what is here now.</p><div class="row"><button class="btn" data-act="export">Save backup file</button><label class="btn" style="flex-direction:row">Restore from file<input type="file" id="restore" accept=".json,application/json" hidden></label></div></div>`}
+  <div class="sect"><h2>Backup</h2><p class="sub">Your planner is saved on this phone only. Save a backup file now and then (to Files or iCloud Drive), and use it to move to a new phone. Restoring replaces what is here now, so it asks first.</p><div class="row"><button class="btn" data-act="export">Save backup file</button><label class="btn" style="flex-direction:row">Restore from file<input type="file" id="restore" accept=".json,application/json" hidden></label></div></div>`}
   return h;
 }
 
@@ -244,13 +256,13 @@ function closeDlg(){try{dlg.close()}catch(e){dlg.removeAttribute('open')}}
 function detail(id,date){
   const e=S.events.find(x=>x.id===id);if(!e)return;
   const pr=prog(e.program),ks=(e.kids||[]).filter(kid).map(k=>kid(k).name).join(', ');
-  const rep=e.rep&&e.rep.days&&e.rep.days.length?`Every ${e.rep.days.map(d=>WD[d]).join(', ')}${e.rep.count?`, ${e.rep.count} sessions`:e.rep.until?` until ${fmtShort(e.rep.until)}`:''}`:'';
+  const rep=e.rep&&e.rep.days&&e.rep.days.length?`Every ${(e.rep.interval||1)>1?e.rep.interval+' weeks on ':''}${e.rep.days.map(d=>WD[d]).join(', ')}${e.rep.count?`, ${e.rep.count} sessions`:e.rep.until?` until ${fmtShort(e.rep.until)}`:''}`:'';
   const skipped=(e.skip||[]).includes(date);
   const offs=rep?occ(todayS(),addD(todayS(),366)).filter(o=>o.e===e&&o.off).map(o=>fmtShort(o.date)):[];
-  openDlg(`<h2>${esc(e.title)}</h2><dl class="kv"><dt>When</dt><dd>${esc(fmtDay(date))}${e.start?', '+fmtT(e.start)+(e.end?' to '+fmtT(e.end):''):''}${e.endDate&&e.endDate>e.date?' to '+esc(fmtShort(e.endDate)):''}</dd>${rep?`<dt>Repeats</dt><dd>${esc(rep)}</dd>`:''}${ks?`<dt>For</dt><dd>${esc(ks)}</dd>`:''}<dt>Type</dt><dd>${CATS[e.cat]||'Other'}</dd>${pr?`<dt>Program</dt><dd>${esc(pr.name)}</dd>`:''}${e.place?`<dt>Where</dt><dd>${esc(e.place)}</dd>`:''}${e.notes?`<dt>Notes</dt><dd style="white-space:pre-wrap">${esc(e.notes)}</dd>`:''}<dt>Reminder</dt><dd>${leadFor(e.cat).length?leadFor(e.cat).map(leadTxt).join(' and ')+' before':'None'}</dd></dl>
+  openDlg(`<h2>${esc(e.title)}</h2><dl class="kv"><dt>When</dt><dd>${esc(fmtDay(e.endDate&&e.endDate>e.date&&!rep?e.date:date))}${e.endDate&&e.endDate>e.date&&!rep?' to '+esc(fmtShort(e.endDate)):''}${e.start?', '+fmtT(e.start)+(e.end?' to '+fmtT(e.end):'')+(e.endDate&&e.endDate>e.date&&!rep?' each day':''):''}</dd>${rep?`<dt>Repeats</dt><dd>${esc(rep)}</dd>`:''}${ks?`<dt>For</dt><dd>${esc(ks)}</dd>`:''}<dt>Type</dt><dd>${CATS[e.cat]||'Other'}</dd>${pr?`<dt>Program</dt><dd>${esc(pr.name)}</dd>`:''}${e.place?`<dt>Where</dt><dd>${esc(e.place)}</dd>`:''}${e.notes?`<dt>Notes</dt><dd style="white-space:pre-wrap">${esc(e.notes)}</dd>`:''}<dt>Reminder</dt><dd>${esc(leadFor(e.cat).length?leadFor(e.cat).map(leadTxt).join(' and ')+' before':'None')}</dd></dl>
   ${offs.length?`<p class="sub">The ${offs.length} skipped or no-class date${offs.length>1?'s are':' is'} left out for you (${esc(offs.slice(0,6).join('; '))}${offs.length>6?'; ...':''}). If you skip more dates later, add the series again.</p>`:''}
   <div class="row"><button class="btn pri" data-ics="${esc(e.id)}">Add to iPhone Calendar${rep?' (whole series)':''}</button>${rep?`<button class="btn" data-ics="${esc(e.id)}" data-only="${esc(date)}">Just this date</button>`:''}</div>
-  <p class="sub">Alerts come with it: ${leadFor(e.cat).length?leadFor(e.cat).map(leadTxt).join(' and ')+' before':'none for this type'}. Pick your shared family calendar when iPhone asks. <a href="${esc(gcal(e))}" target="_blank" rel="noopener">Use Google Calendar instead</a></p>
+  <p class="sub">Alerts come with it: ${esc(leadFor(e.cat).length?leadFor(e.cat).map(leadTxt).join(' and ')+' before':'none for this type')}${e.start?'':' (8am for all-day dates)'}. Pick your shared family calendar when iPhone asks. <a href="${esc(gcal(e))}" target="_blank" rel="noopener">Use Google Calendar instead</a></p>
   ${canEdit?`<div class="row">${rep?`<button class="btn" data-skip="${esc(e.id)}" data-date="${esc(date)}">${skipped?'Restore this date':'Skip this date'}</button>`:''}<button class="btn" data-edit="${esc(e.id)}">Edit</button><button class="btn bad" data-del="${esc(e.id)}">Delete${rep?' whole series':''}</button></div>`:''}
   <div class="row"><button class="btn" data-act="close">Close</button></div>`);
 }
@@ -258,7 +270,7 @@ function detail(id,date){
 /* ---------- parsing ---------- */
 const MRE='(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\\.?';
 const mIdx=s=>MONTHS.findIndex(m=>m.startsWith(s.toLowerCase().slice(0,3)));
-function guessCat(t){t=t.toLowerCase();if(/no class|no school|break|closed|holiday|recess/.test(t))return 'break';if(/practice night|parent night|info night/.test(t))return 'meeting';if(/exam|contest|test\b|round|olympiad|moems|cml|amc|competition|quiz|mathcounts/.test(t))return 'exam';if(/registration|deadline|due\b|last day/.test(t))return 'deadline';if(/night|meeting|conference|pta|pto|curriculum|open house|orientation/.test(t))return 'meeting';if(/practice|game|match|tournament|swim|soccer|basketball/.test(t))return 'sport';if(/class|lesson/.test(t))return 'class';return 'other'}
+function guessCat(t){t=t.toLowerCase();if(/no class|no school|break\b|closed|recess|day off/.test(t)||(/holiday/.test(t)&&!/concert|party|show|fair|sale|market|celebration|program\b|performance/.test(t)))return 'break';if(/practice night|parent night|info night/.test(t))return 'meeting';if(/exam|contest|test\b|round|olympiad|moems|cml|amc|competition|quiz|mathcounts/.test(t))return 'exam';if(/registration|deadline|due\b|last day/.test(t))return 'deadline';if(/night|meeting|conference|pta|pto|curriculum|open house|orientation/.test(t))return 'meeting';if(/practice|game|match|tournament|swim|soccer|basketball/.test(t))return 'sport';if(/class|lesson/.test(t))return 'class';return 'other'}
 const gnum=g=>/^k$/i.test(g)?0:parseInt(g,10);
 function gradeKids(t){
   const m=t.match(/\b(?:gr(?:ades?)?|grade)\.?\s*(k|\d{1,2})(?:\s*(?:-|–|to)\s*(k|\d{1,2}))?/i);
@@ -266,32 +278,41 @@ function gradeKids(t){
   const lo=gnum(m[1]),hi=m[2]!=null?gnum(m[2]):lo;
   return S.kids.filter(k=>{const g=String(k.grade||'').trim();if(g==='')return false;const n=gnum(g);return !isNaN(n)&&n>=lo&&n<=hi}).map(k=>k.id);
 }
-function yearFor(mi,base){const now=new Date();let y=base||now.getFullYear();if(!base&&mi<now.getMonth()-3)y++;return y}
+function yearFor(mi,base,bm){const now=pd(todayS());if(base)return bm!=null&&mi<bm-3?base+1:base;let y=now.getFullYear();if(mi<now.getMonth()-3)y++;return y}
+const realDate=(y,m,d)=>{const x=new Date(y,m,d);return x.getFullYear()===y&&x.getMonth()===m&&x.getDate()===d?x:null};
 function parsePaste(txt){
-  let baseY=0;
+  let baseY=0,baseM=null;
+  const DASH='(?:-|–|—|to|through|thru)';
   const rows=[];
-  const re1=new RegExp('^\\s*(?:[-•*]\\s*)?(?:(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*,?\\s+)?'+MRE+'\\s+(\\d{1,2})(?:st|nd|rd|th)?(?:\\s*(?:-|–|to)\\s*(?:'+MRE+'\\s+)?(\\d{1,2})(?:st|nd|rd|th)?)?\\s*(?:,\\s*(20\\d\\d))?\\s*[:\\-–]\\s*(.+)$','i');
+  const re1=new RegExp('^\\s*(?:[-•*]\\s*)?(?:(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*,?\\s+)?'+MRE+'\\s+(\\d{1,2})(?:st|nd|rd|th)?(?:\\s*'+DASH+'\\s*(?:'+MRE+'\\s+)?(\\d{1,2})(?:st|nd|rd|th)?)?\\s*(?:,\\s*(20\\d\\d))?(?:\\s*[:\\-–—]\\s*|\\s+)(.+)$','i');
   const reH=new RegExp('^\\s*'+MRE+'\\s*,?\\s*(20\\d\\d)\\s*$','i');
-  const re2=/^\s*(?:[-•*]\s*)?(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?(?:\s*(?:-|–)\s*(\d{1,2})\/(\d{1,2}))?\s*[:\-–]\s*(.+)$/;
-  for(const line of txt.split(/\r?\n/)){
+  const re2=/^\s*(?:[-•*]\s*)?(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?(?:\s*(?:-|–|—|to|through)\s*(\d{1,2})\/(\d{1,2}))?(?:\s*[:\-–—]\s*|\s+)(.+)$/;
+  const DT=new RegExp('(?<!(?:[-–—]|\\bto|\\bthrough|\\bthru)\\s*)\\s(?=(?:(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*,?\\s+)?'+MRE+'\\s+\\d{1,2}(?:st|nd|rd|th)?\\b(?:\\s*'+DASH+'\\s*(?:'+MRE+'\\s+)?\\d{1,2})?\\s*:)','gi');
+  const lines=txt.split(/\r?\n/).flatMap(l=>l.split(/\s+[\/|]\s+/)).flatMap(l=>l.replace(DT,'\n').split('\n'));
+  for(const line of lines){
     let d1,d2,title,m;
-    if((m=line.match(reH))){baseY=parseInt(m[2],10);continue}
-    if((m=line.match(re1))){const mi=mIdx(m[1]);if(mi<0)continue;const y=m[5]?+m[5]:yearFor(mi,baseY);d1=new Date(y,mi,+m[2]);if(m[4]){const mi2=m[3]?mIdx(m[3]):mi;d2=new Date(mi2<mi?y+1:y,mi2,+m[4])}title=m[6]}
-    else if((m=line.match(re2))){const mi=+m[1]-1,y=m[3]?(+m[3]<100?2000+ +m[3]:+m[3]):yearFor(mi,baseY);d1=new Date(y,mi,+m[2]);if(m[4]){const mi2=+m[4]-1;d2=new Date(mi2<mi?y+1:y,mi2,+m[5])}title=m[6]}
+    if((m=line.match(reH))){baseY=parseInt(m[2],10);baseM=mIdx(m[1]);continue}
+    if((m=line.match(re1))){const mi=mIdx(m[1]);if(mi<0)continue;const y=m[5]?+m[5]:yearFor(mi,baseY,baseM);d1=realDate(y,mi,+m[2]);if(m[4]){const mi2=m[3]?mIdx(m[3]):mi;d2=realDate(mi2<mi?y+1:y,mi2,+m[4])}title=m[6]}
+    else if((m=line.match(re2))){const mi=+m[1]-1,y=m[3]?(+m[3]<100?2000+ +m[3]:+m[3]):yearFor(mi,baseY,baseM);d1=realDate(y,mi,+m[2]);if(m[4]){const mi2=+m[4]-1;d2=realDate(mi2<mi?y+1:y,mi2,+m[5])}title=m[6]}
     else continue;
-    if(isNaN(d1))continue;
+    if(!d1)continue;if(m[4]&&!d2)continue;
+    {const pre=line.slice(0,line.length-title.length).trimEnd();if(!/[:\-–—]$/.test(pre)&&!/^[A-Z0-9(]/.test(title.trim()))continue}
     title=title.trim().replace(/\s+/g,' ');
-    let start='',tm=title.match(/\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b/i);
-    if(tm){let h=+tm[1]%12;if(/pm/i.test(tm[3]))h+=12;start=pad2(h)+':'+(tm[2]||'00')}
+    let start='',end='';const hm=(h,mi,ap)=>{h=+h%12;if(/pm/i.test(ap))h+=12;return pad2(h)+':'+(mi||'00')};
+    let tr=title.match(/\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\s*(?:-|–|—|to)\s*(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b/i);
+    if(tr){start=hm(tr[1],tr[2],tr[3]||tr[6]);end=hm(tr[4],tr[5],tr[6]);if(!tr[3]&&end<=start)start=hm(tr[1],tr[2],'am');if(end<=start)end=''}
+    else{const tm=title.match(/\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b/i);if(tm)start=hm(tm[1],tm[2],tm[3])}
     const cat=guessCat(title),gk=gradeKids(title);
     let date=ymd(d1),endDate=d2&&!isNaN(d2)&&ymd(d2)>date?ymd(d2):'';
-    let t2=title;
-    if(endDate&&cat!=='break'&&(pd(endDate)-pd(date))/864e5>7){t2='Last day: '+title;date=endDate;endDate=''}
+    let t2=title,notes='';
+    if(endDate&&cat!=='break'&&(pd(endDate)-pd(date))/864e5>7){notes='Opens '+fmtShort(date)+'.';t2='Last day: '+title;date=endDate;endDate=''}
     const kids=gk===null?S.kids.map(k=>k.id):gk;
-    rows.push({title:t2,date,endDate,start,cat:t2!==title?'deadline':cat,kids,on:gk===null||gk.length>0||!S.kids.length});
+    rows.push({title:t2,date,endDate,start,end,notes,cat:t2!==title?'deadline':cat,kids,on:gk===null||gk.length>0||!S.kids.length});
   }
-  return rows;
+  return markDups(rows);
 }
+const dupKey=(d,t)=>d+'|'+String(t).toLowerCase().replace(/[^a-z0-9]+/g,'');
+function markDups(rows){const have=new Set(S.events.map(e=>dupKey(e.date,e.title))),seen=new Set();rows.forEach(r=>{const k=dupKey(r.date,r.title);if(have.has(k)||seen.has(k)){r.dup=true;r.on=false}seen.add(k)});return rows}
 function parseICS(txt){
   const lines=txt.replace(/\r?\n[ \t]/g,'').split(/\r?\n/),rows=[];let cur=null;
   const dt=(v,p)=>{if(/VALUE=DATE(?!-)/.test(p)||/^\d{8}$/.test(v))return{d:v.slice(0,4)+'-'+v.slice(4,6)+'-'+v.slice(6,8),t:''};const m=v.match(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})/);if(!m)return null;let D=new Date(+m[1],+m[2]-1,+m[3],+m[4],+m[5]);if(/Z$/.test(v))D=new Date(Date.UTC(+m[1],+m[2]-1,+m[3],+m[4],+m[5]));return{d:ymd(D),t:pad2(D.getHours())+':'+pad2(D.getMinutes())}};
@@ -300,19 +321,21 @@ function parseICS(txt){
     if(l==='END:VEVENT'){if(cur&&cur.s){const r={title:(cur.sum||'Event').replace(/\\,/g,',').replace(/\\n/g,' ').replace(/\\;/g,';'),date:cur.s.d,start:cur.s.t,end:cur.e&&cur.e.t?cur.e.t:'',endDate:'',place:(cur.loc||'').replace(/\\,/g,','),cat:'school',kids:S.kids.map(k=>k.id),on:true};
       if(!cur.s.t&&cur.e&&cur.e.d){const last=addD(cur.e.d,-1);if(last>r.date)r.endDate=last}
       r.cat=guessCat(r.title);if(r.cat==='other')r.cat='school';
-      if(cur.rr){const by=(cur.rr.match(/BYDAY=([^;]+)/)||[])[1];if(/FREQ=WEEKLY/.test(cur.rr)){r.rep={days:by?by.split(',').map(x=>['SU','MO','TU','WE','TH','FR','SA'].indexOf(x.slice(-2))).filter(x=>x>=0):[pd(r.date).getDay()],until:'',count:0};const u=cur.rr.match(/UNTIL=(\d{8})/),c=cur.rr.match(/COUNT=(\d+)/);if(u)r.rep.until=u[1].slice(0,4)+'-'+u[1].slice(4,6)+'-'+u[1].slice(6,8);if(c)r.rep.count=+c[1]}}
+      if(cur.rr){const by=(cur.rr.match(/BYDAY=([^;]+)/)||[])[1];if(/FREQ=WEEKLY/.test(cur.rr)){r.rep={days:by?by.split(',').map(x=>['SU','MO','TU','WE','TH','FR','SA'].indexOf(x.slice(-2))).filter(x=>x>=0):[pd(r.date).getDay()],until:'',count:0,interval:Math.max(1,+((cur.rr.match(/INTERVAL=(\d+)/)||[])[1])||1)};r.skip=cur.ex||[];const u=cur.rr.match(/UNTIL=(\d{8})/),c=cur.rr.match(/COUNT=(\d+)/);if(u)r.rep.until=u[1].slice(0,4)+'-'+u[1].slice(4,6)+'-'+u[1].slice(6,8);if(c)r.rep.count=+c[1]}else r.notes='Repeats in the original calendar ('+((cur.rr.match(/FREQ=(\w+)/)||[])[1]||'').toLowerCase()+'); only the first date was added.'}
       if(r.rep&&r.rep.days.length){let d=r.date,i=0;while(!r.rep.days.includes(pd(d).getDay())&&i<7){d=addD(d,1);i++}r.date=d}
       const recent=addD(todayS(),-31);if(r.rep?(r.rep.count||!r.rep.until||r.rep.until>=recent):r.date>=recent)rows.push(r)}cur=null;continue}
     if(!cur)continue;
     const i=l.indexOf(':');if(i<0)continue;const k=l.slice(0,i),v=l.slice(i+1),name=k.split(';')[0];
-    if(name==='DTSTART')cur.s=dt(v,k);else if(name==='DTEND')cur.e=dt(v,k);else if(name==='SUMMARY')cur.sum=v;else if(name==='LOCATION')cur.loc=v;else if(name==='RRULE')cur.rr=v;
+    if(name==='DTSTART')cur.s=dt(v,k);else if(name==='DTEND')cur.e=dt(v,k);else if(name==='SUMMARY')cur.sum=v;else if(name==='LOCATION')cur.loc=v;else if(name==='RRULE')cur.rr=v;else if(name==='EXDATE'){cur.ex=(cur.ex||[]).concat(v.split(',').map(x=>(dt(x,k)||{}).d).filter(Boolean))}
   }
-  rows.sort((a,b)=>a.date<b.date?-1:1);return rows;
+  rows.sort((a,b)=>a.date<b.date?-1:1);return markDups(rows);
 }
 
 /* ---------- events ---------- */
 let toastT;function toast(m){const t=document.getElementById('toast');t.textContent=m;t.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>t.hidden=true,2600)}
-function go(t){tab=t;try{history.replaceState(null,'','#'+t)}catch(e){}render();window.scrollTo(0,0)}
+function go(t){tab=t;try{if(location.hash!=='#'+t)history.pushState(null,'','#'+t)}catch(e){}render();window.scrollTo(0,0)}
+addEventListener('hashchange',()=>{const h=location.hash.slice(1);if(TABS.some(t=>t[0]===h)&&h!==tab){tab=h;closeDlg();render();window.scrollTo(0,0)}});
+dlg.addEventListener('click',ev=>{if(ev.target===dlg)closeDlg()});
 document.addEventListener('click',ev=>{
   const b=ev.target.closest('button,a');if(!b)return;const d=b.dataset;
   if(d.tab)return go(d.tab);
@@ -327,21 +350,21 @@ document.addEventListener('click',ev=>{
   if(d.skip){const e=S.events.find(x=>x.id===d.skip);e.skip=e.skip||[];const i=e.skip.indexOf(d.date);i<0?e.skip.push(d.date):e.skip.splice(i,1);save();closeDlg();render();return toast(i<0?'Date skipped':'Date restored')}
   if(d.edit){const e=S.events.find(x=>x.id===d.edit);openDlg('<h2>Edit event</h2>'+vForm(e));return}
   if(d.del){if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='Tap again to delete';return}S.events=S.events.filter(x=>x.id!==d.del);save();closeDlg();render();return toast('Deleted')}
-  if(d.delkid){if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='Tap again';return}S.kids=S.kids.filter(k=>k.id!==d.delkid);S.events.forEach(e=>e.kids=(e.kids||[]).filter(k=>k!==d.delkid));filter.delete(d.delkid);save();return render()}
-  if(d.delprog){if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='Tap again';return}S.programs=S.programs.filter(p=>p.id!==d.delprog);S.events.forEach(e=>{if(e.program===d.delprog)e.program=''});save();return render()}
+  if(d.delkid){const only=S.events.filter(e=>e.kids&&e.kids.length===1&&e.kids[0]===d.delkid).length;if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent=only?`Tap again (deletes ${only} of their event${only>1?'s':''})`:'Tap again';return}S.kids=S.kids.filter(k=>k.id!==d.delkid);S.events=S.events.filter(e=>!(e.kids&&e.kids.length===1&&e.kids[0]===d.delkid));S.events.forEach(e=>e.kids=(e.kids||[]).filter(k=>k!==d.delkid));Object.values(S.lunch).forEach(w=>delete w[d.delkid]);filter.delete(d.delkid);save();return render()}
+  if(d.delprog){const used=S.events.filter(e=>e.program===d.delprog).length;if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent=used?`Tap again (${used} event${used>1?'s stay':' stays'}, but no-class dates stop skipping)`:'Tap again';return}S.programs=S.programs.filter(p=>p.id!==d.delprog);S.events.forEach(e=>{if(e.program===d.delprog)e.program=''});save();return render()}
   if(d.delfav!=null){S.fav.splice(+d.delfav,1);save();return render()}
   const a=d.act;
   if(a==='close')return closeDlg();
-  if(a==='parse'){const txt=document.getElementById('paste').value;importProg=document.getElementById('impprog').value;importRows=parsePaste(txt);render();document.getElementById('paste').value=txt;if(!importRows.length)toast('No dated lines found. Lines should start like "November 5:"');return}
-  if(a==='saveimport'){const keep=importRows.filter(r=>r.on);keep.forEach(r=>S.events.push({id:uid(),title:r.title,kids:r.kids,program:importProg,cat:r.cat,date:r.date,endDate:r.endDate||'',start:r.start||'',end:r.end||'',place:r.place||'',notes:'',rep:r.rep||null,skip:[]}));if(keep.length){monthCur=keep[0].date.slice(0,7);monthSel=keep[0].date}importRows=[];save();toast(keep.length+' events saved');return go('month')}
-  if(a==='copylunch'){const prev=S.lunch[addD(lunchWeek,-7)];if(!prev)return toast('Last week has no lunches');S.lunch[lunchWeek]=JSON.parse(JSON.stringify(prev));save();render();return toast('Copied last week')}
-  if(a==='clearlunch'){delete S.lunch[lunchWeek];save();return render()}
+  if(a==='parse'){const txt=document.getElementById('paste').value;importProg=document.getElementById('impprog').value;importRows=parsePaste(txt);if(!importProg&&S.programs.length===1&&importRows.some(r=>r.cat==='break'||/rsm/i.test(S.programs[0].name)))importProg=S.programs[0].id;render();document.getElementById('paste').value=txt;if(!importRows.length)toast('No dated lines found. Lines should start like "November 5:"');return}
+  if(a==='saveimport'){const keep=importRows.filter(r=>r.on);keep.forEach(r=>S.events.push({id:uid(),title:r.title.trim()||'Event',kids:r.kids,program:importProg,cat:r.cat,date:r.date,endDate:r.endDate||'',start:r.start||'',end:r.end||'',place:r.place||'',notes:r.notes||'',rep:r.rep||null,skip:r.skip||[]}));if(keep.length){monthCur=keep[0].date.slice(0,7);monthSel=keep[0].date}importRows=[];save();toast(keep.length+' events saved');return go('month')}
+  if(a==='copylunch'){const prev=S.lunch[addD(lunchWeek,-7)];if(!prev)return toast('Last week has no lunches');const cur=S.lunch[lunchWeek];if(cur&&Object.values(cur).some(a=>a.some(Boolean))&&b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='Tap again to replace this week';return}S.lunch[lunchWeek]=JSON.parse(JSON.stringify(prev));save();render();return toast('Copied last week')}
+  if(a==='clearlunch'){if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='Tap again to clear';return}delete S.lunch[lunchWeek];save();return render()}
   if(a==='export')return exportBackup();
   if(a==='icsall')return addToCalendar(upcomingEvents().map(e=>({e,only:''})),'kids-planner-all');
 });
 document.addEventListener('submit',ev=>{
   ev.preventDefault();const f=ev.target,k=f.dataset.form,fd=new FormData(f);
-  if(k==='kid'){const n=String(fd.get('name')||'').trim();if(!n)return;S.kids.push({id:uid(),name:n,grade:String(fd.get('grade')||'').trim(),school:'',color:COLORS[S.kids.length%COLORS.length]});save();return render()}
+  if(k==='kid'){const n=String(fd.get('name')||'').trim();if(!n)return;S.kids.push({id:uid(),name:n,grade:String(fd.get('grade')||'').trim(),school:'',color:COLORS.find(c=>!S.kids.some(k=>k.color.toLowerCase()===c))||COLORS[S.kids.length%COLORS.length]});save();return render()}
   if(k==='prog'){const n=String(fd.get('name')||'').trim();if(!n)return;S.programs.push({id:uid(),name:n});save();return render()}
   if(k==='fav'){const n=String(fd.get('f')||'').trim();if(n&&!S.fav.includes(n))S.fav.push(n);save();return render()}
   if(k==='event'){
@@ -349,7 +372,13 @@ document.addEventListener('submit',ev=>{
     const days=fd.getAll('days').map(Number),repeat=fd.get('repeat')==='on';
     const date=String(fd.get('date'));
     const e={id:id||uid(),title:String(fd.get('title')).trim(),kids:fd.getAll('kids').map(String),program:String(fd.get('program')||''),cat:String(fd.get('cat')),date,endDate:String(fd.get('endDate')||''),start:String(fd.get('start')||''),end:String(fd.get('end')||''),place:String(fd.get('place')||'').trim(),notes:String(fd.get('notes')||'').trim(),rep:null,skip:old?old.skip||[]:[]};
-    if(repeat){e.rep={days:days.length?days:[pd(date).getDay()],until:String(fd.get('until')||''),count:parseInt(fd.get('count'),10)||0};e.endDate='';let i=0;while(!e.rep.days.includes(pd(e.date).getDay())&&i<7){e.date=addD(e.date,1);i++}}
+    if(!e.title){toast('Give the event a name');return}
+    if(!repeat&&days.length){toast('Tick "Repeats weekly" to use the days, or untick them');return}
+    if(!repeat&&e.endDate&&e.endDate<date){toast('Last day is before the date');return}
+    if(e.endDate===date)e.endDate='';
+    if(repeat){e.rep={days:days.length?days:[pd(date).getDay()],until:String(fd.get('until')||''),count:parseInt(fd.get('count'),10)||0,interval:Math.max(1,parseInt(fd.get('interval'),10)||1)};
+      if(e.rep.until&&e.rep.until<date){toast('"Until" is before the start date');return}
+      if(e.rep.until&&e.rep.count){toast('Use either "Until" or a number of sessions, not both');return}e.endDate='';let i=0;while(!e.rep.days.includes(pd(e.date).getDay())&&i<7){e.date=addD(e.date,1);i++}}
     if(e.end&&e.start&&e.end<=e.start){toast('End time is before the start time');return}
     if(old)Object.assign(old,e);else S.events.push(e);
     save();closeDlg();toast(old?'Saved':'Event added');
@@ -359,7 +388,7 @@ document.addEventListener('submit',ev=>{
 document.addEventListener('change',ev=>{
   const t=ev.target,d=t.dataset;
   if(d.lunch!=null){const wk=S.lunch[lunchWeek]=S.lunch[lunchWeek]||{};const arr=wk[d.lunch]=wk[d.lunch]||['','','','',''];const v=t.value.trim();arr[+d.w]=v;if(v&&!S.fav.includes(v))S.fav.push(v);save();return}
-  if(d.kf){const k=kid(t.closest('[data-kid]').dataset.kid);k[d.kf]=t.value.trim();save();if(d.kf!=='school')render();return}
+  if(d.kf){const k=kid(t.closest('[data-kid]').dataset.kid);if(d.kf==='name'&&!t.value.trim()){t.value=k.name;return toast('A kid needs a name')}k[d.kf]=t.value.trim();save();if(d.kf!=='school')render();return}
   if(d.lead){S.lead[d.lead]=t.value?t.value.split(',').map(Number):[];save();return}
   if(d.ir!=null){importRows[+d.ir].on=t.checked;return render()}
   if(d.it!=null){importRows[+d.it].title=t.value;return}
@@ -367,7 +396,8 @@ document.addEventListener('change',ev=>{
   if(d.ik!=null){const r=importRows[+d.ik];r.kids=t.checked?[...new Set([...r.kids,t.value])]:r.kids.filter(x=>x!==t.value);return}
   if(t.id==='impprog'){importProg=t.value;return}
   if(t.id==='icsfile'&&t.files[0]){t.files[0].text().then(txt=>{importRows=parseICS(txt);render();toast(importRows.length?importRows.length+' dates found':'No upcoming events in that file')});return}
-  if(t.id==='restore'&&t.files[0]){t.files[0].text().then(txt=>{try{const o=JSON.parse(txt);if(!o||!Array.isArray(o.events))throw 0;S=norm(o);save();render();toast('Backup restored')}catch(e){toast('That file is not a Kids Planner backup')}});return}
+  if(t.id==='restore'&&t.files[0]){const f=t.files[0];t.value='';f.text().then(txt=>{let n;try{const o=JSON.parse(txt);if(!o||typeof o!=='object'||!Array.isArray(o.events))throw 0;n=norm(o)}catch(e){return toast('That file is not a Kids Planner backup')}
+    if(!confirm(`Replace this planner with the backup (${n.kids.length} kids, ${n.events.length} events)?`))return;const old=S;S=n;try{render()}catch(e){S=old;render();return toast('That backup could not be opened. Nothing changed.')}save();toast('Backup restored')});return}
 });
 function saveFile(name,text,type){
   try{const url=URL.createObjectURL(new Blob([text],{type}));const a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);return true}catch(e){toast('Could not save the file');return false}
@@ -377,17 +407,19 @@ function exportBackup(){if(saveFile('kids-planner-backup-'+todayS()+'.json',JSON
 /* ---------- iPhone / Apple Calendar (.ics) ---------- */
 const VTZ=['BEGIN:VTIMEZONE','TZID:America/New_York','BEGIN:DAYLIGHT','TZOFFSETFROM:-0500','TZOFFSETTO:-0400','TZNAME:EDT','DTSTART:19700308T020000','RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=2SU','END:DAYLIGHT','BEGIN:STANDARD','TZOFFSETFROM:-0400','TZOFFSETTO:-0500','TZNAME:EST','DTSTART:19701101T020000','RRULE:FREQ=YEARLY;BYMONTH=11;BYDAY=1SU','END:STANDARD','END:VTIMEZONE'];
 const icsTxt=t=>String(t||'').replace(/\\/g,'\\\\').replace(/;/g,'\\;').replace(/,/g,'\\,').replace(/\r?\n/g,'\\n');
-function fold(l){const out=[];while(l.length>73){out.push(l.slice(0,73));l=' '+l.slice(73)}out.push(l);return out.join('\r\n')}
+const u8=c=>{const n=c.codePointAt(0);return n<128?1:n<2048?2:n<65536?3:4};
+function fold(l){const out=[];let cur='',len=0;for(const ch of l){const b=u8(ch);if(len+b>75){out.push(cur);cur=' ';len=1}cur+=ch;len+=b}out.push(cur);return out.join('\r\n')}
 function plusHour(t){const m=Math.min(toMin(t)+60,1439);return pad2(Math.floor(m/60))+':'+pad2(m%60)}
 function vevent(e,only){
   const L=['BEGIN:VEVENT','UID:'+e.id+(only?'-'+only.replace(/-/g,''):'')+'@kids-planner','DTSTAMP:'+new Date().toISOString().replace(/[-:]/g,'').slice(0,15)+'Z','SUMMARY:'+icsTxt(e.title)];
   const d0=(only||e.date).replace(/-/g,'');
-  if(e.start){L.push('DTSTART;TZID=America/New_York:'+d0+'T'+e.start.replace(':','')+'00','DTEND;TZID=America/New_York:'+d0+'T'+(e.end||plusHour(e.start)).replace(':','')+'00')}
+  if(e.start){L.push('DTSTART;TZID=America/New_York:'+d0+'T'+e.start.replace(':','')+'00','DTEND;TZID=America/New_York:'+d0+'T'+(e.end||plusHour(e.start)).replace(':','')+'00');if(!only&&!(e.rep&&e.rep.days&&e.rep.days.length)&&e.endDate&&e.endDate>e.date)L.push('RRULE:FREQ=DAILY;COUNT='+(Math.round((pd(e.endDate)-pd(e.date))/864e5)+1))}
   else{const last=!only&&e.endDate&&e.endDate>e.date?e.endDate:(only||e.date);L.push('DTSTART;VALUE=DATE:'+d0,'DTEND;VALUE=DATE:'+addD(last,1).replace(/-/g,''))}
   const rep=!only&&e.rep&&e.rep.days&&e.rep.days.length;
   if(rep){
-    let r='RRULE:FREQ=WEEKLY;BYDAY='+e.rep.days.map(d=>['SU','MO','TU','WE','TH','FR','SA'][d]).join(',');
-    if(e.rep.count)r+=';COUNT='+e.rep.count;else if(e.rep.until)r+=';UNTIL='+(e.start?addD(e.rep.until,1).replace(/-/g,'')+'T045959Z':e.rep.until.replace(/-/g,''));
+    let r='RRULE:FREQ=WEEKLY;'+((e.rep.interval||1)>1?'INTERVAL='+e.rep.interval+';':'')+'BYDAY='+e.rep.days.map(d=>['SU','MO','TU','WE','TH','FR','SA'][d]).join(',');
+    let cnt=e.rep.count;if(e.rep.count&&e.rep.until){const all=(()=>{const k=filter;filter=new Set();const x=occ(e.date,e.rep.until).filter(o=>o.e===e);filter=k;return x})();if(all.length<e.rep.count)cnt=0}
+    if(cnt)r+=';COUNT='+cnt;else if(e.rep.until)r+=';UNTIL='+(e.start?addD(e.rep.until,1).replace(/-/g,'')+'T045959Z':e.rep.until.replace(/-/g,''));
     L.push(r);
     const keep=filter;filter=new Set();const offs=occ(e.date,e.rep.until||addD(todayS(),730)).filter(o=>o.e===e&&o.off).map(o=>o.date);filter=keep;
     if(offs.length)L.push(e.start?'EXDATE;TZID=America/New_York:'+offs.map(d=>d.replace(/-/g,'')+'T'+e.start.replace(':','')+'00').join(','):'EXDATE;VALUE=DATE:'+offs.map(d=>d.replace(/-/g,'')).join(','));
@@ -396,7 +428,7 @@ function vevent(e,only){
   const desc=[kn&&('For: '+kn),pr&&('Program: '+pr.name),e.notes].filter(Boolean).join('\n');
   if(desc)L.push('DESCRIPTION:'+icsTxt(desc));
   if(e.place)L.push('LOCATION:'+icsTxt(e.place));
-  leadFor(e.cat).forEach(m=>L.push('BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:'+icsTxt(e.title),'TRIGGER:-PT'+m+'M','END:VALARM'));
+  leadFor(e.cat).forEach(m=>{const off=e.start?-m:480-m;L.push('BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:'+icsTxt(e.title),'TRIGGER:'+(off<0?'-':'')+'PT'+Math.abs(off)+'M','END:VALARM')});
   L.push('END:VEVENT');return L;
 }
 function icsFor(list){return ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Kids Planner//EN','CALSCALE:GREGORIAN','METHOD:PUBLISH',...VTZ,...list.flatMap(x=>vevent(x.e,x.only)),'END:VCALENDAR'].map(fold).join('\r\n')+'\r\n'}
