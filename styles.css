@@ -107,5 +107,5 @@ dialog::backdrop{background:rgba(0,0,0,.4)}
 .rcard input:not([type=checkbox]),.rcard select{width:100%;box-sizing:border-box}
 .rcard .days label{flex-direction:row;font-weight:500}
 .chip,.btn.sm{min-height:44px}
-.btn.sm.favx{min-height:32px;min-width:32px;padding:0;border:0;justify-content:center}
+.btn.sm.favx{min-height:44px;min-width:44px;padding:0;border:0;justify-content:center}
 select{max-width:100%;text-overflow:ellipsis}

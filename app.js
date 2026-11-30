@@ -47,12 +47,12 @@ function norm(x){
   if(typeof o.lead!=='object'||!o.lead)o.lead={};
   const D=/^\d{4}-\d{2}-\d{2}$/,T=/^\d{2}:\d{2}$/;
   o.events=o.events.filter(e=>e&&typeof e==='object'&&D.test(e.date)).map(e=>Object.assign({},e,{endDate:D.test(e.endDate||'')?e.endDate:'',start:T.test(e.start||'')?e.start:'',end:T.test(e.end||'')?e.end:'',kids:Array.isArray(e.kids)?e.kids:[],skip:Array.isArray(e.skip)?e.skip.filter(x=>D.test(x)):[],rep:e.rep&&Array.isArray(e.rep.days)?{days:e.rep.days.map(Number).filter(x=>x>=0&&x<7),until:D.test(e.rep.until||'')?e.rep.until:'',count:+e.rep.count||0}:null}));
-  o.events=o.events.map(e=>Object.assign(e,{id:String(e.id||uid()),title:String(e.title??''),cat:CATS[e.cat]?e.cat:'other',program:typeof e.program==='string'?e.program:'',place:String(e.place??''),notes:String(e.notes??''),kids:e.kids.map(String)}));
+  o.events=o.events.map(e=>Object.assign(e,{id:String(e.id||uid()),title:String(e.title??''),cat:own(CATS,e.cat)?e.cat:'other',program:typeof e.program==='string'?e.program:'',place:String(e.place??''),notes:String(e.notes??''),kids:e.kids.map(String)}));
   o.events.forEach(e=>{if(e.rep){e.rep.interval=Math.max(1,Math.min(8,parseInt(e.rep.interval,10)||1));if(!e.rep.days.length)e.rep=null}});
   o.programs=o.programs.filter(p=>p&&typeof p==='object'&&p.id).map(p=>({id:String(p.id),name:String(p.name??'Program')}));
   o.fav=o.fav.filter(f=>typeof f==='string'&&f.trim());
   const L={};Object.entries(o.lunch).forEach(([w,v])=>{if(/^\d{4}-\d{2}-\d{2}$/.test(w)&&v&&typeof v==='object'){L[w]={};Object.entries(v).forEach(([k,a])=>{if(Array.isArray(a))L[w][k]=[0,1,2,3,4].map(i=>typeof a[i]==='string'?a[i]:'')})}});o.lunch=L;
-  const LD={};Object.entries(o.lead).forEach(([c,a])=>{if(CATS[c]&&Array.isArray(a))LD[c]=a.map(Number).filter(n=>Number.isFinite(n)&&n>0&&n<=43200)});o.lead=LD;
+  const LD={};Object.entries(o.lead).forEach(([c,a])=>{if(own(CATS,c)&&Array.isArray(a))LD[c]=a.map(Number).filter(n=>Number.isFinite(n)&&n>0&&n<=43200)});o.lead=LD;
   o.kids=o.kids.filter(k=>k&&typeof k==='object'&&k.id).map(k=>Object.assign({},k,{id:String(k.id),name:String(k.name??'Kid'),grade:String(k.grade??''),school:String(k.school??''),color:/^#[0-9a-f]{6}$/i.test(k.color||'')?k.color:'#888888'}));
   return o;
 }
@@ -71,7 +71,8 @@ addEventListener('pagehide',flushNow);document.addEventListener('visibilitychang
 const kid=id=>S.kids.find(k=>k.id===id);
 const prog=id=>S.programs.find(p=>p.id===id);
 const kidColor=id=>(kid(id)||{}).color||'#999';
-const leadFor=c=>(S.lead[c]&&Array.isArray(S.lead[c]))?S.lead[c]:(LEAD_DEF[c]||[60]);
+const own=(o,k)=>Object.prototype.hasOwnProperty.call(o,k);
+const leadFor=c=>(own(S.lead,c)&&Array.isArray(S.lead[c]))?S.lead[c]:(own(LEAD_DEF,c)?LEAD_DEF[c]:[60]);
 function blockedDates(){
   const m={};
   S.events.filter(e=>e.cat==='break'&&e.program).forEach(e=>{let d=e.date;const end=e.endDate&&e.endDate>e.date?e.endDate:e.date;let n=0;while(d<=end&&n<120){(m[e.program]=m[e.program]||new Set()).add(d);d=addD(d,1);n++}});
@@ -258,7 +259,7 @@ function detail(id,date){
   const rep=e.rep&&e.rep.days&&e.rep.days.length?`Every ${(e.rep.interval||1)>1?e.rep.interval+' weeks on ':''}${e.rep.days.map(d=>WD[d]).join(', ')}${e.rep.count?`, ${e.rep.count} sessions`:e.rep.until?` until ${fmtShort(e.rep.until)}`:''}`:'';
   const skipped=(e.skip||[]).includes(date);
   const offs=rep?occ(todayS(),addD(todayS(),366)).filter(o=>o.e===e&&o.off).map(o=>fmtShort(o.date)):[];
-  openDlg(`<h2>${esc(e.title)}</h2><dl class="kv"><dt>When</dt><dd>${esc(fmtDay(e.endDate&&e.endDate>e.date&&!rep?e.date:date))}${e.start?', '+fmtT(e.start)+(e.end?' to '+fmtT(e.end):''):''}${e.endDate&&e.endDate>e.date?' to '+esc(fmtShort(e.endDate)):''}</dd>${rep?`<dt>Repeats</dt><dd>${esc(rep)}</dd>`:''}${ks?`<dt>For</dt><dd>${esc(ks)}</dd>`:''}<dt>Type</dt><dd>${CATS[e.cat]||'Other'}</dd>${pr?`<dt>Program</dt><dd>${esc(pr.name)}</dd>`:''}${e.place?`<dt>Where</dt><dd>${esc(e.place)}</dd>`:''}${e.notes?`<dt>Notes</dt><dd style="white-space:pre-wrap">${esc(e.notes)}</dd>`:''}<dt>Reminder</dt><dd>${esc(leadFor(e.cat).length?leadFor(e.cat).map(leadTxt).join(' and ')+' before':'None')}</dd></dl>
+  openDlg(`<h2>${esc(e.title)}</h2><dl class="kv"><dt>When</dt><dd>${esc(fmtDay(e.endDate&&e.endDate>e.date&&!rep?e.date:date))}${e.endDate&&e.endDate>e.date&&!rep?' to '+esc(fmtShort(e.endDate)):''}${e.start?', '+fmtT(e.start)+(e.end?' to '+fmtT(e.end):'')+(e.endDate&&e.endDate>e.date&&!rep?' each day':''):''}</dd>${rep?`<dt>Repeats</dt><dd>${esc(rep)}</dd>`:''}${ks?`<dt>For</dt><dd>${esc(ks)}</dd>`:''}<dt>Type</dt><dd>${CATS[e.cat]||'Other'}</dd>${pr?`<dt>Program</dt><dd>${esc(pr.name)}</dd>`:''}${e.place?`<dt>Where</dt><dd>${esc(e.place)}</dd>`:''}${e.notes?`<dt>Notes</dt><dd style="white-space:pre-wrap">${esc(e.notes)}</dd>`:''}<dt>Reminder</dt><dd>${esc(leadFor(e.cat).length?leadFor(e.cat).map(leadTxt).join(' and ')+' before':'None')}</dd></dl>
   ${offs.length?`<p class="sub">The ${offs.length} skipped or no-class date${offs.length>1?'s are':' is'} left out for you (${esc(offs.slice(0,6).join('; '))}${offs.length>6?'; ...':''}). If you skip more dates later, add the series again.</p>`:''}
   <div class="row"><button class="btn pri" data-ics="${esc(e.id)}">Add to iPhone Calendar${rep?' (whole series)':''}</button>${rep?`<button class="btn" data-ics="${esc(e.id)}" data-only="${esc(date)}">Just this date</button>`:''}</div>
   <p class="sub">Alerts come with it: ${esc(leadFor(e.cat).length?leadFor(e.cat).map(leadTxt).join(' and ')+' before':'none for this type')}${e.start?'':' (8am for all-day dates)'}. Pick your shared family calendar when iPhone asks. <a href="${esc(gcal(e))}" target="_blank" rel="noopener">Use Google Calendar instead</a></p>
@@ -286,7 +287,7 @@ function parsePaste(txt){
   const re1=new RegExp('^\\s*(?:[-•*]\\s*)?(?:(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*,?\\s+)?'+MRE+'\\s+(\\d{1,2})(?:st|nd|rd|th)?(?:\\s*'+DASH+'\\s*(?:'+MRE+'\\s+)?(\\d{1,2})(?:st|nd|rd|th)?)?\\s*(?:,\\s*(20\\d\\d))?(?:\\s*[:\\-–—]\\s*|\\s+)(.+)$','i');
   const reH=new RegExp('^\\s*'+MRE+'\\s*,?\\s*(20\\d\\d)\\s*$','i');
   const re2=/^\s*(?:[-•*]\s*)?(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?(?:\s*(?:-|–|—|to|through)\s*(\d{1,2})\/(\d{1,2}))?(?:\s*[:\-–—]\s*|\s+)(.+)$/;
-  const DT=new RegExp('(?<!(?:[-–—]|\\bto|\\bthrough|\\bthru)\\s*)\\s(?=(?:(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*,?\\s+)?'+MRE+'\\s+\\d{1,2}(?:st|nd|rd|th)?\\b(?:\\s*'+DASH+'\\s*(?:'+MRE+'\\s+)?\\d{1,2})?\\s*[:\\-–—])','gi');
+  const DT=new RegExp('(?<!(?:[-–—]|\\bto|\\bthrough|\\bthru)\\s*)\\s(?=(?:(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*,?\\s+)?'+MRE+'\\s+\\d{1,2}(?:st|nd|rd|th)?\\b(?:\\s*'+DASH+'\\s*(?:'+MRE+'\\s+)?\\d{1,2})?\\s*:)','gi');
   const lines=txt.split(/\r?\n/).flatMap(l=>l.split(/\s+[\/|]\s+/)).flatMap(l=>l.replace(DT,'\n').split('\n'));
   for(const line of lines){
     let d1,d2,title,m;
@@ -295,6 +296,7 @@ function parsePaste(txt){
     else if((m=line.match(re2))){const mi=+m[1]-1,y=m[3]?(+m[3]<100?2000+ +m[3]:+m[3]):yearFor(mi,baseY,baseM);d1=realDate(y,mi,+m[2]);if(m[4]){const mi2=+m[4]-1;d2=realDate(mi2<mi?y+1:y,mi2,+m[5])}title=m[6]}
     else continue;
     if(!d1)continue;if(m[4]&&!d2)continue;
+    {const pre=line.slice(0,line.length-title.length).trimEnd();if(!/[:\-–—]$/.test(pre)&&!/^[A-Z0-9(]/.test(title.trim()))continue}
     title=title.trim().replace(/\s+/g,' ');
     let start='',end='';const hm=(h,mi,ap)=>{h=+h%12;if(/pm/i.test(ap))h+=12;return pad2(h)+':'+(mi||'00')};
     let tr=title.match(/\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\s*(?:-|–|—|to)\s*(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b/i);
@@ -349,7 +351,7 @@ document.addEventListener('click',ev=>{
   if(d.edit){const e=S.events.find(x=>x.id===d.edit);openDlg('<h2>Edit event</h2>'+vForm(e));return}
   if(d.del){if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='Tap again to delete';return}S.events=S.events.filter(x=>x.id!==d.del);save();closeDlg();render();return toast('Deleted')}
   if(d.delkid){const only=S.events.filter(e=>e.kids&&e.kids.length===1&&e.kids[0]===d.delkid).length;if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent=only?`Tap again (deletes ${only} of their event${only>1?'s':''})`:'Tap again';return}S.kids=S.kids.filter(k=>k.id!==d.delkid);S.events=S.events.filter(e=>!(e.kids&&e.kids.length===1&&e.kids[0]===d.delkid));S.events.forEach(e=>e.kids=(e.kids||[]).filter(k=>k!==d.delkid));Object.values(S.lunch).forEach(w=>delete w[d.delkid]);filter.delete(d.delkid);save();return render()}
-  if(d.delprog){const used=S.events.filter(e=>e.program===d.delprog).length;if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent=used?`Tap again (${used} event${used>1?'s':''} keep, but its no-class dates stop skipping)`:'Tap again';return}S.programs=S.programs.filter(p=>p.id!==d.delprog);S.events.forEach(e=>{if(e.program===d.delprog)e.program=''});save();return render()}
+  if(d.delprog){const used=S.events.filter(e=>e.program===d.delprog).length;if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent=used?`Tap again (${used} event${used>1?'s stay':' stays'}, but no-class dates stop skipping)`:'Tap again';return}S.programs=S.programs.filter(p=>p.id!==d.delprog);S.events.forEach(e=>{if(e.program===d.delprog)e.program=''});save();return render()}
   if(d.delfav!=null){S.fav.splice(+d.delfav,1);save();return render()}
   const a=d.act;
   if(a==='close')return closeDlg();
