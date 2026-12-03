@@ -23,7 +23,7 @@ h3{font-size:17px;font-weight:600}
 nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line)}
 nav .in{display:flex;gap:2px;overflow-x:auto;max-width:1240px;margin:0 auto;scrollbar-width:none}
 nav button{border:0;background:none;color:var(--mute);font:600 15px Inter,sans-serif;padding:14px 12px;border-bottom:3px solid transparent;white-space:nowrap;cursor:pointer}
-@media(max-width:440px){nav button{padding:14px 8px;font-size:14px}}
+@media(max-width:440px){nav button{padding:14px 6px;font-size:14px}}
 nav button[aria-current=page]{color:var(--ink);border-bottom-color:var(--ink)}
 main{max-width:1240px;margin:0 auto;padding-block:22px 80px}
 .note{background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:10px 14px;font-size:14px;color:var(--mute);margin-bottom:16px}
@@ -122,3 +122,16 @@ select{max-width:100%;text-overflow:ellipsis}
 .recdot{width:12px;height:12px;border-radius:50%;background:var(--warn);display:inline-block;animation:recp 1s ease-in-out infinite}
 @keyframes recp{50%{opacity:.3}}
 @media(prefers-reduced-motion:reduce){.recdot{animation:none}}
+/* Photo import and library */
+.lbl{font-size:14px;font-weight:600;margin-bottom:6px}
+.chip.pick{color:var(--ink)}
+.chip.pick[aria-pressed=true]{background:var(--act);border-color:var(--act);color:var(--actink)}
+.pgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.pgal{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(min(46%,180px),1fr))}
+.pcard{border:1px solid var(--line);border-radius:12px;background:var(--bg);color:inherit;font:inherit;text-align:left;padding:0 0 10px;display:flex;flex-direction:column;gap:2px;overflow:hidden;cursor:pointer}
+.pcard img{width:100%;aspect-ratio:4/3;object-fit:cover;background:var(--soft);display:block;margin-bottom:6px}
+.pcard .ti,.pcard .sub{padding:0 10px;overflow-wrap:anywhere}
+.pcard .ti{font-weight:600}
+.pbig{border:1px solid var(--line);border-radius:10px;overflow:auto;max-height:60vh;background:var(--soft)}
+.pbig img{display:block;width:100%;height:auto;cursor:zoom-in}
+.pbig.zoom img{width:auto;max-width:none;cursor:zoom-out}

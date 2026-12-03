@@ -5,7 +5,7 @@ const LEAD_DEF={class:[60],exam:[1440,60],sport:[60],school:[1440],meeting:[1440
 const COLORS=['#e4572e','#2e86ab','#3bb273','#8e44ad','#f2a541','#d81159'];
 const WD=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
 const MONTHS=['january','february','march','april','may','june','july','august','september','october','november','december'];
-const TABS=[['today','Today'],['week','Week'],['month','Month'],['lunch','Lunch'],['add','Add'],['import','Import'],['family','Family']];
+const TABS=[['today','Today'],['week','Week'],['month','Month'],['lunch','Lunch'],['add','Add'],['import','Import'],['photos','Photos'],['family','Family']];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid=()=>Math.random().toString(36).slice(2,10);
 const pad2=n=>String(n).padStart(2,'0');
@@ -24,6 +24,7 @@ let S={v:1,kids:[],programs:[],events:[],lunch:{},fav:[],lead:{}};
 let canEdit=true,db=null,ref=null,mode='local',loaded=false,ready=false,loadErr='';
 let tab='today',filter=new Set(),weekStart=mon(todayS()),monthCur=todayS().slice(0,7),monthSel=todayS(),lunchWeek=mon(todayS());
 let importRows=[],importProg='';
+let photos=[],photoRows=[],photoInfo=null,photoBusy='',photoErr='',photoFor='',photoTag='School calendar',photoProg='',photoFilter='';
 try{const h=location.hash.slice(1);if(TABS.some(t=>t[0]===h))tab=h}catch(e){}
 
 /* ---------- storage ---------- */
@@ -58,6 +59,7 @@ function norm(x){
 }
 function boot(){
   loadLocal();
+  photosLoad();
   if('serviceWorker' in navigator){try{navigator.serviceWorker.register('sw.js').catch(()=>{})}catch(e){}}
 }
 function loadLocal(){let r=null;try{r=localStorage.getItem('kidsplanner')}catch(e){}
@@ -133,13 +135,13 @@ function gcal(e,date){
 function render(){
   document.getElementById('today').textContent=fmtDay(todayS());
   document.getElementById('kidchips').innerHTML=S.kids.length>1?S.kids.map(k=>`<button class="chip" data-k="${esc(k.id)}" aria-pressed="${filter.has(k.id)}"><span class="dot" style="background:${esc(k.color)}"></span>${esc(k.name)}</button>`).join(''):'';
-  const tabs=TABS.filter(t=>canEdit||!['add','import'].includes(t[0]));
+  const tabs=TABS.filter(t=>canEdit||!['add','import','photos'].includes(t[0]));
   if(!tabs.some(t=>t[0]===tab))tab='today';
   document.getElementById('tabs').innerHTML=tabs.map(t=>`<button data-tab="${t[0]}" ${t[0]===tab?'aria-current="page"':''}>${t[1]}</button>`).join('');
   let h='';
   if(loadErr)h+=`<div class="note warn">${esc(loadErr)}</div>`;
   if(loaded&&!S.kids.length&&canEdit&&tab!=='family')h+=`<div class="panel"><h2>Start by adding your kids</h2><p class="sub">Give each kid a colour and grade. Grades let the app match newsletter dates like "Gr 4-9" to the right kid.</p><div class="row"><button class="btn pri" data-go="family">Add kids</button></div></div>`;
-  h+=({today:vToday,week:vWeek,month:vMonth,lunch:vLunch,add:()=>voicePromo()+vForm(null),import:vImport,family:vFamily}[tab])();
+  h+=({today:vToday,week:vWeek,month:vMonth,lunch:vLunch,add:()=>voicePromo()+vForm(null),import:vImport,photos:vPhotos,family:vFamily}[tab])();
   document.getElementById('main').innerHTML=h;
   const fab=document.getElementById('fab');if(fab)fab.hidden=!(canEdit&&S.kids.length&&['today','week','month'].includes(tab));
 }
@@ -226,6 +228,7 @@ function vImport(){
   <textarea id="paste" aria-label="Pasted newsletter text" placeholder="November 5: CML for Gr 4-9; Round 1&#10;November 8: Diwali. No classes&#10;November 25 - 28: Thanksgiving Break"></textarea>
   <label>From program<select id="impprog"><option value="">None</option>${S.programs.map(p=>`<option value="${esc(p.id)}" ${importProg===p.id?'selected':''}>${esc(p.name)}</option>`).join('')}</select></label>
   <div class="row"><button class="btn pri" data-act="parse">Read dates</button></div></div>
+  <div class="sect"><h2>Only have it on paper?</h2><p class="sub">Take a photo of a school calendar or a flyer, and the app reads the dates for you.</p><div class="row"><button class="btn" data-go="photos">Read a photo</button></div></div>
   <div class="sect"><h2>Or load a calendar file</h2><p class="sub">School districts often offer an .ics calendar file. Download it on your phone, then pick it here.</p><input type="file" id="icsfile" aria-label="Calendar file" accept=".ics,text/calendar"></div></div>`;
   if(importRows.length){
     const n=importRows.filter(r=>r.on).length;
@@ -246,7 +249,8 @@ function vFamily(){
   h+='</div>';
   if(!ro){h+=`<div class="sect"><h2>Reminders</h2><p class="sub">How long before each type of event your phone alerts you, and when it shows as "Coming up" in the app. Alerts are set when you add events to iPhone Calendar, so change these first.</p><div class="scroll"><table><tbody>${Object.entries(CATS).filter(([k])=>k!=='break').map(([k,v])=>`<tr><td>${v}</td><td><select data-lead="${k}" aria-label="${v} reminder">${[[],[30],[60],[120],[1440],[1440,60],[2880],[10080]].map(a=>`<option value="${a.join(',')}" ${a.join(',')===leadFor(k).join(',')?'selected':''}>${a.length?a.map(leadTxt).join(' and ')+' before':'No reminder'}</option>`).join('')}</select></td></tr>`).join('')}</tbody></table></div></div>
   <div class="sect"><h2>iPhone Calendar</h2><p class="sub">Adds every upcoming event and series, with alerts and without the no-class dates. Make a shared calendar called "Kids" in the Calendar app, share it with your wife, and pick it when iPhone asks. Adding twice makes duplicates, so delete the old copies first if you add everything again.</p><div class="row"><button class="btn pri" data-act="icsall">Add everything to iPhone Calendar</button></div></div>
-  <div class="sect"><h2>Backup</h2><p class="sub">Your planner is saved on this phone only. Save a backup file now and then (to Files or iCloud Drive), and use it to move to a new phone. Restoring replaces what is here now, so it asks first.</p><div class="row"><button class="btn" data-act="export">Save backup file</button><label class="btn" style="flex-direction:row">Restore from file<input type="file" id="restore" accept=".json,application/json" hidden></label></div></div>`}
+  ${vKey()}
+  <div class="sect"><h2>Backup</h2><p class="sub">Your planner is saved on this phone only. Photos are not in the backup file. Save a backup file now and then (to Files or iCloud Drive), and use it to move to a new phone. Restoring replaces what is here now, so it asks first.</p><div class="row"><button class="btn" data-act="export">Save backup file</button><label class="btn" style="flex-direction:row">Restore from file<input type="file" id="restore" accept=".json,application/json" hidden></label></div></div>`}
   return h;
 }
 
@@ -264,6 +268,7 @@ function detail(id,date){
   ${offs.length?`<p class="sub">The ${offs.length} skipped or no-class date${offs.length>1?'s are':' is'} left out for you (${esc(offs.slice(0,6).join('; '))}${offs.length>6?'; ...':''}). If you skip more dates later, add the series again.</p>`:''}
   <div class="row"><button class="btn pri" data-ics="${esc(e.id)}">Add to iPhone Calendar${rep?' (whole series)':''}</button>${rep?`<button class="btn" data-ics="${esc(e.id)}" data-only="${esc(date)}">Just this date</button>`:''}</div>
   <p class="sub">Alerts come with it: ${esc(leadFor(e.cat).length?leadFor(e.cat).map(leadTxt).join(' and ')+' before':'none for this type')}${e.start?'':' (8am for all-day dates)'}. Pick your shared family calendar when iPhone asks. <a href="${esc(gcal(e))}" target="_blank" rel="noopener">Use Google Calendar instead</a></p>
+  ${e.photo&&photos.some(p=>p.id===e.photo)?`<div class="row"><button class="btn" data-pid="${esc(e.photo)}">See the photo it came from</button></div>`:''}
   ${canEdit?`<div class="row">${rep?`<button class="btn" data-skip="${esc(e.id)}" data-date="${esc(date)}">${skipped?'Restore this date':'Skip this date'}</button>`:''}<button class="btn" data-edit="${esc(e.id)}">Edit</button><button class="btn bad" data-del="${esc(e.id)}">Delete${rep?' whole series':''}</button></div>`:''}
   <div class="row"><button class="btn" data-act="close">Close</button></div>`);
 }
@@ -490,6 +495,143 @@ function showNextVoice(){
   const miss=r.missing.map(m=>m==='kid'?'which kid':'the time').join(' or ');
   openDlg(`<h2>Check and save${voiceTotal>1?` <span class="sub">(${i} of ${voiceTotal})</span>`:''}</h2><p class="sub heard">Heard: "${esc(r.heard)}"</p>${miss?`<div class="note warn">I didn't catch ${miss}. Fill it in below.</div>`:''}${r.rep?`<p class="sub">Weekly on ${esc(r.rep.days.map(d=>WD[d]).join(' and '))}, starting ${esc(fmtShort(r.date))}.</p>`:''}${vForm(null,pre)}`);
 }
+/* ---------- photo import and photo library ---------- */
+// Photos live on this phone only, in IndexedDB: 'meta' holds the tag, date and a small thumbnail, 'full' holds the readable photo.
+const TAGS=['School calendar','RSM flyer','Scholars flyer','Sports schedule','Other'];
+const KEYK='kidsplanner-gemini-key';
+const rq=r=>new Promise((ok,no)=>{r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
+let pdb=null;
+function pOpen(){return pdb||(pdb=new Promise((ok,no)=>{try{const r=indexedDB.open('kidsplanner-photos',1);r.onupgradeneeded=()=>{const d=r.result;if(!d.objectStoreNames.contains('meta'))d.createObjectStore('meta',{keyPath:'id'});if(!d.objectStoreNames.contains('full'))d.createObjectStore('full',{keyPath:'id'})};r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)}catch(e){no(e)}}))}
+async function pStore(name,mode){const d=await pOpen();return d.transaction(name,mode).objectStore(name)}
+const thumbURL=new Map();
+function thumbOf(p){if(!thumbURL.has(p.id)&&p.thumb)try{thumbURL.set(p.id,URL.createObjectURL(p.thumb))}catch(e){}return thumbURL.get(p.id)||''}
+async function photosLoad(){try{const all=await rq((await pStore('meta','readonly')).getAll());photos=all.sort((a,b)=>a.added<b.added?1:-1);if(tab==='photos'||dlg.open)safeRender()}catch(e){console.warn('photos',e)}}
+async function photoPut(meta,full){const d=await pOpen();await new Promise((ok,no)=>{const t=d.transaction(['meta','full'],'readwrite');t.objectStore('meta').put(meta);if(full)t.objectStore('full').put({id:meta.id,blob:full});t.oncomplete=ok;t.onerror=()=>no(t.error);t.onabort=()=>no(t.error||new Error('Storage is full'))})}
+async function photoFull(id){const r=await rq((await pStore('full','readonly')).get(id));return r&&r.blob}
+async function photoDel(id){const d=await pOpen();await new Promise((ok,no)=>{const t=d.transaction(['meta','full'],'readwrite');t.objectStore('meta').delete(id);t.objectStore('full').delete(id);t.oncomplete=ok;t.onerror=()=>no(t.error)});const u=thumbURL.get(id);if(u){URL.revokeObjectURL(u);thumbURL.delete(id)}photos=photos.filter(p=>p.id!==id)}
+const gKey=()=>{try{return localStorage.getItem(KEYK)||''}catch(e){return ''}};
+function foundKey(){try{for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k===KEYK)continue;const m=(localStorage.getItem(k)||'').match(/AIza[0-9A-Za-z_-]{35}/);if(m)return m[0]}}catch(e){}return ''}
+const forKids=f=>f==='both'?S.kids.map(k=>k.id):f?[f]:[];
+const forLabel=ids=>ids.length>1&&ids.length===S.kids.length?(S.kids.length===2?'Both kids':'All kids'):ids.map(i=>(kid(i)||{}).name).filter(Boolean).join(', ');
+const tagList=()=>[...new Set([...TAGS,...photos.map(p=>p.tag).filter(Boolean)])];
+const dateLbl=d=>esc(fmtShort(d))+(d.slice(0,4)!==todayS().slice(0,4)?', '+d.slice(0,4):'');
+function vKey(){
+  const k=gKey(),f=k?'':foundKey();
+  return `<div class="sect" id="gkey"><h2>Photo reading</h2><p class="sub">Photos of calendars and flyers are read by Google Gemini with your own free Gemini API key, the same kind your price estimator uses. Only the photo goes to Google. Your planner stays on this phone. Get a key at <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>.</p>
+  ${k?`<div class="row"><span>Key saved, ending in <b>${esc(k.slice(-4))}</b></span><button class="btn sm" data-pa="keytest">Test it</button><button class="btn sm bad" data-pa="keydel">Remove</button></div>`:''}
+  ${f?`<div class="note">Found a Gemini key from another of your apps on this phone (ending in ${esc(f.slice(-4))}). <button class="btn sm pri" data-pa="keyuse">Use it</button></div>`:''}
+  <form class="row" data-form="gkey"><input name="k" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Gemini API key" placeholder="${k?'Paste a new key to replace it':'Paste your Gemini API key'}" style="flex:1;min-width:220px"><button class="btn${k?'':' pri'}">Save key</button></form></div>`;
+}
+function vPhotos(){
+  if(S.kids.length===1)photoFor=S.kids[0].id;
+  const key=gKey(),tags=tagList();
+  const who=S.kids.length>1?[...S.kids.map(k=>[k.id,k.name,k.color]),['both',S.kids.length===2?'Both':'All kids','']]:S.kids.map(k=>[k.id,k.name,k.color]);
+  let h=`<datalist id="ptags">${tags.map(t=>`<option value="${esc(t)}">`).join('')}</datalist>`;
+  h+=`<div class="cols"><div class="sect"><h2>Read a photo</h2><p class="sub">Snap a school calendar or a flyer (RSM, Scholars and so on). The app reads every date, and you check them all before they're saved. The photo is kept in your library below.</p>
+  <div><div class="lbl">Who is it for?</div><div class="row">${who.map(([id,n,c])=>`<button class="chip pick" data-pfor="${esc(id)}" aria-pressed="${photoFor===id}">${c?`<span class="dot" style="background:${esc(c)}"></span>`:''}${esc(n)}</button>`).join('')}</div><p class="sub" style="margin-top:6px">School holidays and early dismissals go on every kid's calendar anyway.</p></div>
+  <div class="form"><label>Tag<input id="ptag" list="ptags" value="${esc(photoTag)}" placeholder="School calendar"></label>
+  <label>From program<select id="pprog"><option value="">None</option>${S.programs.map(p=>`<option value="${esc(p.id)}" ${photoProg===p.id?'selected':''}>${esc(p.name)}</option>`).join('')}</select></label></div>
+  ${key?'':`<div class="note warn">Add your Gemini key on the Family tab so the app can read photos. Until then, photos are only saved to the library. <button class="btn sm" data-pa="gokey">Add key</button></div>`}
+  ${photoBusy?`<div class="vstat" role="status">${esc(photoBusy)}</div>`:`<div class="row"><label class="btn pri" style="flex-direction:row">Take a photo<input type="file" id="pcam" accept="image/*" capture="environment" hidden></label><label class="btn" style="flex-direction:row">Choose from Photos<input type="file" id="ppick" accept="image/*" hidden></label></div>`}
+  ${photoErr?`<div class="note warn" role="alert">${esc(photoErr)}</div>`:''}
+  </div><div class="sect"><h2>How it works</h2><p class="sub">1. Pick who it's for and a tag. 2. Take or choose the photo. 3. Gemini reads the dates (10 to 30 seconds for a full-year calendar). 4. Check and fix each date, remove any you don't want, then save them all.</p><p class="sub">Dates that already passed, and dates already in your planner, are left out for you.</p></div></div>`;
+  if(photoInfo&&photoRows.length){
+    const n=photoRows.length,extra=[photoInfo.past&&`${photoInfo.past} past date${photoInfo.past>1?'s':''}`,photoInfo.dups&&`${photoInfo.dups} already in your planner`].filter(Boolean).join(' and ');
+    h+=`<div class="sect" id="preview"><div class="spread"><h2>Check ${n} date${n>1?'s':''}</h2><div class="row"><button class="btn pri" data-pa="psave">Save all ${n}</button><button class="btn" data-pa="pcancel">Discard</button></div></div><p class="sub">From "${esc(photoInfo.tag)}"${photoInfo.source?` (${esc(photoInfo.source)})`:''}. Fix anything Gemini got wrong, and tap Remove on dates you don't want.${extra?` Left out: ${esc(extra)}.`:''}</p>
+    <div class="rcards">${photoRows.map((r,i)=>`<div class="rcard"><div class="spread"><b>${dateLbl(r.date)}${r.endDate?' to '+dateLbl(r.endDate):''}</b><button class="btn sm bad" data-prdel="${i}">Remove</button></div>
+      ${r.whole||r.rep?`<div class="row">${r.whole?'<span class="tag">Whole school</span>':''}${r.rep?`<span class="tag">Weekly on ${esc(r.rep.days.map(d=>WD[d]).join(', '))}${r.rep.until?' until '+esc(fmtShort(r.rep.until)):''}</span>`:''}</div>`:''}
+      <label>Event<input data-pf="title" data-pi="${i}" value="${esc(r.title)}"></label>
+      <div class="pgrid"><label>Date<input type="date" data-pf="date" data-pi="${i}" value="${esc(r.date)}"></label>${r.rep?'':`<label>Last day<input type="date" data-pf="endDate" data-pi="${i}" value="${esc(r.endDate)}"></label>`}<label>Starts<input type="time" data-pf="start" data-pi="${i}" value="${esc(r.start)}"></label><label>Ends<input type="time" data-pf="end" data-pi="${i}" value="${esc(r.end)}"></label></div>
+      <label>Type<select data-pf="cat" data-pi="${i}">${Object.entries(CATS).map(([k,v])=>`<option value="${k}" ${r.cat===k?'selected':''}>${v}</option>`).join('')}</select></label>
+      ${S.kids.length?`<div class="days">${S.kids.map(k=>`<label><input type="checkbox" data-pk="${i}" value="${esc(k.id)}" ${r.kids.includes(k.id)?'checked':''}>${esc(k.name)}</label>`).join('')}</div>`:''}
+      ${r.notes?`<p class="sub">${esc(r.notes)}</p>`:''}</div>`).join('')}</div>
+    <div class="row" style="margin-top:14px"><button class="btn pri" data-pa="psave">Save all ${n}</button></div></div>`;
+  }else if(photoInfo){h+=`<div class="note">${photoInfo.empty?'Gemini found no dates in that photo.':'Every date in that photo is already in your planner or has passed.'} The photo is saved in your library.</div>`}
+  const shown=photos.filter(p=>!photoFilter||p.tag===photoFilter),used=[...new Set(photos.map(p=>p.tag).filter(Boolean))];
+  h+=`<div class="sect"><div class="spread"><h2>Photo library</h2><span class="sub">${photos.length} photo${photos.length===1?'':'s'}, saved on this phone only</span></div>
+  ${used.length>1?`<div class="row"><button class="chip" data-ptag="" aria-pressed="${!photoFilter}">All</button>${used.map(t=>`<button class="chip" data-ptag="${esc(t)}" aria-pressed="${photoFilter===t}">${esc(t)}</button>`).join('')}</div>`:''}
+  ${shown.length?`<div class="pgal">${shown.map(p=>`<button class="pcard" data-pid="${esc(p.id)}"><img src="${esc(thumbOf(p))}" alt="${esc(p.tag||'Photo')}" loading="lazy"><span class="ti">${esc(p.tag||'Photo')}</span><span class="sub">${esc(new Date(p.added).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}))}${p.count?` · ${p.count} date${p.count>1?'s':''}`:''}</span></button>`).join('')}</div>`:'<div class="empty">No photos yet. Your school calendar is a good first one.</div>'}</div>`;
+  return h;
+}
+let bigURL='';
+async function openPhoto(id){
+  const p=photos.find(x=>x.id===id);if(!p)return;
+  if(bigURL){URL.revokeObjectURL(bigURL);bigURL=''}
+  openDlg(`<h2>${esc(p.tag||'Photo')}</h2><p class="sub">Added ${esc(new Date(p.added).toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric',year:'numeric'}))}${p.kids&&p.kids.length?' · for '+esc(forLabel(p.kids)):''}${p.count?` · ${p.count} date${p.count>1?'s':''} saved`:''}</p>
+  <div class="pbig" id="pbig"><img src="${esc(thumbOf(p))}" alt="${esc(p.tag||'Photo')}" data-pa="pzoom"></div><p class="sub">Tap the photo to zoom in, then scroll around.</p>
+  <label>Tag<input list="ptags2" data-ptagedit="${esc(p.id)}" value="${esc(p.tag||'')}"></label><datalist id="ptags2">${tagList().map(t=>`<option value="${esc(t)}">`).join('')}</datalist>
+  <div class="row"><button class="btn pri" data-pa="pread" data-id="${esc(p.id)}">Read dates again</button><button class="btn bad" data-pa="pdel" data-id="${esc(p.id)}">Delete photo</button><button class="btn" data-act="close">Close</button></div>`);
+  try{const b=await photoFull(id);if(b){bigURL=URL.createObjectURL(b);const im=document.querySelector('#pbig img');if(im)im.src=bigURL}}catch(e){}
+}
+async function onPhotoFile(file){
+  if(!file)return;
+  if(!S.kids.length){toast('Add your kids on the Family tab first');return}
+  if(!photoFor){toast('Pick who the photo is for first');return}
+  photoErr='';photoInfo=null;photoRows=[];photoBusy='Saving the photo…';render();
+  let full,thumb;
+  try{full=await KPPhoto.shrink(file,2048,.82);thumb=await KPPhoto.shrink(file,400,.7);if(!full)throw new Error('This phone could not shrink that photo')}catch(e){photoBusy='';photoErr=e.message;return render()}
+  const meta={id:uid(),tag:photoTag.trim()||'Other',kids:forKids(photoFor),program:photoProg,added:new Date().toISOString(),count:0,thumb};
+  try{await photoPut(meta,full);photos.unshift(meta);try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}}
+  catch(e){photoBusy='';photoErr='Could not save the photo on this phone ('+(e&&e.name||'storage')+'). Delete a few old photos and try again.';return render()}
+  if(!gKey()){photoBusy='';render();return toast('Photo saved. Add a Gemini key to read its dates.')}
+  await readPhoto(meta,full);
+}
+async function readPhoto(meta,blob){
+  photoErr='';photoRows=[];photoInfo=null;photoBusy='Reading the dates… this can take up to 30 seconds.';if(tab!=='photos')go('photos');else render();
+  try{
+    blob=blob||await photoFull(meta.id);if(!blob)throw new Error('That photo is missing from this phone');
+    const txt=await KPPhoto.read(blob,gKey(),{today:todayS(),tag:meta.tag},localStorage);
+    const have=new Set(S.events.map(e=>dupKey(e.date,e.title)));
+    const res=KPPhoto.toRows(txt,{today:todayS(),kids:S.kids,pickedKids:meta.kids,program:meta.program,schoolCal:/school/i.test(meta.tag||''),dupKey:(d,t)=>have.has(dupKey(d,t))});
+    const seen=new Set();res.rows.forEach(r=>{const k=dupKey(r.date,r.title);if(seen.has(k))r.dup=true;seen.add(k)});
+    photoRows=res.rows.filter(r=>!r.dup);
+    photoInfo={id:meta.id,tag:meta.tag,source:res.source,past:res.past,dups:res.rows.length-photoRows.length,empty:!res.rows.length&&!res.past};
+  }catch(e){photoErr=e.message||String(e)}
+  photoBusy='';render();
+  const pv=document.getElementById('preview');if(pv)pv.scrollIntoView({behavior:'smooth',block:'start'});
+}
+function savePhotoRows(){
+  if(!photoInfo||!photoRows.length)return;
+  const pid=photoInfo.id,meta=photos.find(p=>p.id===pid);let n=0;
+  for(const r of photoRows){
+    const date=/^\d{4}-\d{2}-\d{2}$/.test(r.date)?r.date:'';if(!date)continue;
+    const e={id:uid(),title:String(r.title||'').trim()||'Event',kids:r.kids.slice(),program:r.program||'',cat:own(CATS,r.cat)?r.cat:'other',date,endDate:!r.rep&&r.endDate>date?r.endDate:'',start:r.start||'',end:r.start&&r.end>r.start?r.end:'',place:'',notes:[r.notes,'From photo: '+(photoInfo.tag||'Photo')].filter(Boolean).join('\n'),rep:r.rep?{...r.rep,days:r.rep.days.slice()}:null,skip:[],photo:pid};
+    if(e.rep){let i=0;while(!e.rep.days.includes(pd(e.date).getDay())&&i<7){e.date=addD(e.date,1);i++}if(e.rep.until&&e.rep.until<e.date)e.rep.until=''}
+    S.events.push(e);n++;
+  }
+  const first=photoRows.map(r=>r.date).filter(Boolean).sort()[0];
+  if(meta){meta.count=(meta.count||0)+n;photoPut(meta).catch(()=>{})}
+  photoRows=[];photoInfo=null;save();toast(n+' date'+(n===1?'':'s')+' saved');
+  if(first){monthCur=first.slice(0,7);monthSel=first}go('month');
+}
+document.addEventListener('click',ev=>{
+  const b=ev.target.closest('button,img[data-pa]');if(!b)return;const d=b.dataset;
+  if(d.pfor!=null){photoFor=photoFor===d.pfor?'':d.pfor;return render()}
+  if(d.ptag!=null){photoFilter=d.ptag;return render()}
+  if(d.pid){if(dlg.open)closeDlg();return openPhoto(d.pid)}
+  if(d.prdel!=null){photoRows.splice(+d.prdel,1);if(!photoRows.length)photoInfo=null;return render()}
+  const a=d.pa;if(!a)return;
+  if(a==='pzoom')return document.getElementById('pbig').classList.toggle('zoom');
+  if(a==='gokey'){go('family');setTimeout(()=>{const g=document.getElementById('gkey');if(g)g.scrollIntoView({block:'start'})},50);return}
+  if(a==='keyuse'){const f=foundKey();if(f){try{localStorage.setItem(KEYK,f)}catch(e){}toast('Gemini key saved')}return render()}
+  if(a==='keydel'){if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='Tap again to remove';return}try{localStorage.removeItem(KEYK)}catch(e){}toast('Key removed');return render()}
+  if(a==='keytest'){b.disabled=true;b.textContent='Testing…';fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=1',{headers:{'x-goog-api-key':gKey()}}).then(r=>toast(r.ok?'The key works':r.status===429?'The key works, but the free limit is used up for now':'Google did not accept this key')).catch(()=>toast('Could not reach Google. Check your connection.')).finally(()=>{b.disabled=false;b.textContent='Test it'});return}
+  if(a==='psave')return savePhotoRows();
+  if(a==='pcancel'){photoRows=[];photoInfo=null;return render()}
+  if(a==='pread'){const p=photos.find(x=>x.id===d.id);if(!p)return;if(!gKey()){closeDlg();return go('family')}closeDlg();return readPhoto(p)}
+  if(a==='pdel'){if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='Tap again to delete the photo';return}photoDel(d.id).then(()=>{closeDlg();if(photoInfo&&photoInfo.id===d.id){photoInfo=null;photoRows=[]}render();toast('Photo deleted. Its dates stay in the planner.')}).catch(()=>toast('Could not delete the photo'));return}
+});
+document.addEventListener('submit',ev=>{const f=ev.target;if(f.dataset.form!=='gkey')return;const v=String(new FormData(f).get('k')||'').trim();if(!v)return toast('Paste the key first');if(!KPPhoto.looksLikeKey(v))return toast('That does not look like a Gemini key. It starts with AIza.');try{localStorage.setItem(KEYK,v)}catch(e){}toast('Gemini key saved');render()});
+document.addEventListener('change',ev=>{
+  const t=ev.target,d=t.dataset;
+  if(t.id==='pcam'||t.id==='ppick'){const f=t.files&&t.files[0];t.value='';photoTag=(document.getElementById('ptag')||{}).value||photoTag;photoProg=(document.getElementById('pprog')||{}).value||'';return onPhotoFile(f)}
+  if(t.id==='ptag'){photoTag=t.value;return}
+  if(t.id==='pprog'){photoProg=t.value;return}
+  if(d.pf){const r=photoRows[+d.pi];if(r)r[d.pf]=t.value;return}
+  if(d.pk!=null){const r=photoRows[+d.pk];if(r)r.kids=t.checked?[...new Set([...r.kids,t.value])]:r.kids.filter(x=>x!==t.value);return}
+  if(d.ptagedit){const p=photos.find(x=>x.id===d.ptagedit);if(p){p.tag=t.value.trim()||'Other';photoPut(p).then(()=>{toast('Tag saved');render()}).catch(()=>toast('Could not save the tag'))}return}
+});
+dlg.addEventListener('close',()=>{if(bigURL){URL.revokeObjectURL(bigURL);bigURL=''}});
 dlg.addEventListener('close',()=>{stopRec()});
 setInterval(()=>{if(tab==='today'&&!dlg.open&&!document.activeElement.matches('input,select,textarea'))render()},60000);
 boot();
