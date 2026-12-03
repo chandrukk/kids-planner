@@ -10,6 +10,7 @@ A private family planner for the kids' classes, exams, school dates and weekly l
 | --- | --- |
 | Today | Today and tomorrow with times, a colour per kid, clash warnings, the day's lunch, and the next two weeks of exams, school dates and deadlines |
 | Week and Month | Every class and event by day, a kid filter, and "No class" days shown struck through |
+| Voice | Tap the blue mic and say it, like "Boo has RSM every Wednesday 5 to 7" or "Pooh has a class today 6:30 to 8:30". The app fills in kid, date, times and weekly days, and you check and fix it before saving. Nothing is sent anywhere: Safari turns speech into text, and simple rules on the phone read it |
 | Add | One-off events and weekly series (until a date or for a number of sessions), grouped under programs such as RSM |
 | Import | Paste a newsletter such as RSM's "Important Dates" email, or load a school .ics file. Grade tags like "Gr 4-9" suggest the right kid, and you review everything before it is saved |
 | Lunch | A weekday lunch grid per kid, favourite lunches, copy last week |
@@ -35,9 +36,16 @@ python3 -m http.server 8000
 
 Then open http://localhost:8000.
 
+## Tests
+
+```
+node tests/voice-parse.test.js
+```
+
 ## Files
 
 - `index.html`: page shell
+- `voice-parse.js`: reads a spoken sentence into draft events (kid, date, times, weekly days, until or number of sessions)
 - `app.js`: data model, recurrence and skip rules, views, newsletter and .ics import, iPhone Calendar (.ics) export, backup
 - `styles.css`: phone-first layout, light and dark mode
 - `sw.js`, `manifest.webmanifest`, `icons/`: installable app and offline support

@@ -139,8 +139,9 @@ function render(){
   let h='';
   if(loadErr)h+=`<div class="note warn">${esc(loadErr)}</div>`;
   if(loaded&&!S.kids.length&&canEdit&&tab!=='family')h+=`<div class="panel"><h2>Start by adding your kids</h2><p class="sub">Give each kid a colour and grade. Grades let the app match newsletter dates like "Gr 4-9" to the right kid.</p><div class="row"><button class="btn pri" data-go="family">Add kids</button></div></div>`;
-  h+=({today:vToday,week:vWeek,month:vMonth,lunch:vLunch,add:()=>vForm(null),import:vImport,family:vFamily}[tab])();
+  h+=({today:vToday,week:vWeek,month:vMonth,lunch:vLunch,add:()=>voicePromo()+vForm(null),import:vImport,family:vFamily}[tab])();
   document.getElementById('main').innerHTML=h;
+  const fab=document.getElementById('fab');if(fab)fab.hidden=!(canEdit&&S.kids.length&&['today','week','month'].includes(tab));
 }
 function itemHTML(o,showDate){
   const e=o.e,ks=(e.kids||[]).filter(kid);
@@ -199,11 +200,11 @@ function vLunch(){
   <div class="panel" style="margin-top:22px"><h3>Favorite lunches</h3><p class="sub">These show up as choices in every box. New lunches you type are added here automatically.</p><div class="row">${S.fav.map((f,i)=>`<span class="chip" style="cursor:default">${esc(f)} <button class="btn sm favx" data-delfav="${i}" aria-label="Remove ${esc(f)}">×</button></span>`).join('')||'<span class="sub">None yet</span>'}</div><form class="row" data-form="fav"><input name="f" aria-label="New favorite lunch" placeholder="Add a favorite, like pasta salad" style="flex:1;min-width:200px"><button class="btn">Add</button></form></div>`;
   return h;
 }
-function vForm(e){
-  const x=e||{title:'',kids:filter.size?[...filter]:S.kids.length===1?[S.kids[0].id]:[],program:'',cat:'class',date:todayS(),endDate:'',start:'',end:'',place:'',notes:'',rep:null};
+function vForm(e,pre){
+  const x=e||pre||{title:'',kids:filter.size?[...filter]:S.kids.length===1?[S.kids[0].id]:[],program:'',cat:'class',date:todayS(),endDate:'',start:'',end:'',place:'',notes:'',rep:null};
   const r=x.rep||{days:[],until:'',count:0,interval:1};
-  return `<form class="form" data-form="event" data-id="${esc(e?e.id:'')}">
-  ${e?'':'<h2 class="full">Add an event</h2>'}
+  return `<form class="form" data-form="event" data-id="${esc(e?e.id:'')}"${pre?' data-voice="1"':''}>
+  ${e||pre?'':'<h2 class="full">Add an event</h2>'}
   <label class="full">What<input name="title" required value="${esc(x.title)}" placeholder="RSM math class"></label>
   <div class="full"><div style="font-size:14px;font-weight:600;margin-bottom:6px">For</div><div class="days">${S.kids.map(k=>`<label><input type="checkbox" name="kids" value="${esc(k.id)}" ${x.kids.includes(k.id)?'checked':''}><span class="dot" style="background:${esc(k.color)}"></span>${esc(k.name)}</label>`).join('')||'<span class="sub">Add kids on the Family tab</span>'}</div></div>
   <label>Type<select name="cat">${Object.entries(CATS).map(([k,v])=>`<option value="${k}" ${x.cat===k?'selected':''}>${v}</option>`).join('')}</select></label>
@@ -218,7 +219,7 @@ function vForm(e){
     <div class="form"><label>Until<input type="date" name="until" value="${esc(r.until)}"></label><label>Or number of sessions<input type="number" min="0" max="200" name="count" value="${r.count||''}" placeholder="e.g. 10"></label><label>Every<select name="interval">${[1,2,3,4].map(n=>`<option value="${n}" ${(r.interval||1)===n?'selected':''}>${n===1?'week':n+' weeks'}</option>`).join('')}</select></label></div>
     <p class="sub">"No class or break" dates in the same program skip these sessions automatically.</p></div>
   <label class="full">Notes<textarea name="notes" style="min-height:80px" placeholder="Bring calculator">${esc(x.notes)}</textarea></label>
-  <div class="full row"><button class="btn pri">${e?'Save changes':'Add event'}</button>${e?'<button type="button" class="btn" data-act="close">Cancel</button>':''}</div></form>`;
+  <div class="full row"><button class="btn pri">${e?'Save changes':pre?'Looks good, save':'Add event'}</button>${pre&&pre.more?'<button type="button" class="btn" data-act="vskip">Skip this one</button>':''}${e||pre?'<button type="button" class="btn" data-act="close">Cancel</button>':''}</div></form>`;
 }
 function vImport(){
   let h=`<div class="cols"><div class="sect"><h2>Paste dates from an email</h2><p class="sub">Paste a newsletter like RSM's "Important Dates". Each line that starts with a date becomes an event you can review before saving.</p>
@@ -251,7 +252,7 @@ function vFamily(){
 
 /* ---------- detail dialog ---------- */
 const dlg=document.getElementById('dlg'),dlgb=document.getElementById('dlgbody');
-function openDlg(html){dlgb.innerHTML=html;try{dlg.showModal()}catch(e){dlg.setAttribute('open','')}}
+function openDlg(html){dlgb.innerHTML=html;try{if(!dlg.open)dlg.showModal()}catch(e){dlg.setAttribute("open","")}dlgb.scrollTop=0}
 function closeDlg(){try{dlg.close()}catch(e){dlg.removeAttribute('open')}}
 function detail(id,date){
   const e=S.events.find(x=>x.id===id);if(!e)return;
@@ -354,7 +355,12 @@ document.addEventListener('click',ev=>{
   if(d.delprog){const used=S.events.filter(e=>e.program===d.delprog).length;if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent=used?`Tap again (${used} event${used>1?'s stay':' stays'}, but no-class dates stop skipping)`:'Tap again';return}S.programs=S.programs.filter(p=>p.id!==d.delprog);S.events.forEach(e=>{if(e.program===d.delprog)e.program=''});save();return render()}
   if(d.delfav!=null){S.fav.splice(+d.delfav,1);save();return render()}
   const a=d.act;
-  if(a==='close')return closeDlg();
+  if(a==='close'){voiceQ=[];return closeDlg()}
+  if(a==='voice')return openVoice();
+  if(a==='vlisten')return startRec();
+  if(a==='vstop'){try{rec&&rec.stop()}catch(e){}return}
+  if(a==='vread')return readVoice();
+  if(a==='vskip')return voiceQ.length?showNextVoice():closeDlg();
   if(a==='parse'){const txt=document.getElementById('paste').value;importProg=document.getElementById('impprog').value;importRows=parsePaste(txt);if(!importProg&&S.programs.length===1&&importRows.some(r=>r.cat==='break'||/rsm/i.test(S.programs[0].name)))importProg=S.programs[0].id;render();document.getElementById('paste').value=txt;if(!importRows.length)toast('No dated lines found. Lines should start like "November 5:"');return}
   if(a==='saveimport'){const keep=importRows.filter(r=>r.on);keep.forEach(r=>S.events.push({id:uid(),title:r.title.trim()||'Event',kids:r.kids,program:importProg,cat:r.cat,date:r.date,endDate:r.endDate||'',start:r.start||'',end:r.end||'',place:r.place||'',notes:r.notes||'',rep:r.rep||null,skip:r.skip||[]}));if(keep.length){monthCur=keep[0].date.slice(0,7);monthSel=keep[0].date}importRows=[];save();toast(keep.length+' events saved');return go('month')}
   if(a==='copylunch'){const prev=S.lunch[addD(lunchWeek,-7)];if(!prev)return toast('Last week has no lunches');const cur=S.lunch[lunchWeek];if(cur&&Object.values(cur).some(a=>a.some(Boolean))&&b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='Tap again to replace this week';return}S.lunch[lunchWeek]=JSON.parse(JSON.stringify(prev));save();render();return toast('Copied last week')}
@@ -382,7 +388,7 @@ document.addEventListener('submit',ev=>{
     if(e.end&&e.start&&e.end<=e.start){toast('End time is before the start time');return}
     if(old)Object.assign(old,e);else S.events.push(e);
     save();closeDlg();toast(old?'Saved':'Event added');
-    if(!old){weekStart=mon(date);go('week')}else render();
+    if(!old){weekStart=mon(e.date);go('week');if(f.dataset.voice&&voiceQ.length)showNextVoice()}else render();
   }
 });
 document.addEventListener('change',ev=>{
@@ -435,6 +441,56 @@ function icsFor(list){return ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Kids Pl
 function slug(t){return String(t).toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,40)||'event'}
 function addToCalendar(list,name){if(!list.length)return toast('Nothing to add');if(saveFile(name+'.ics',icsFor(list),'text/calendar'))toast('Opening Calendar')}
 function upcomingEvents(){const t=todayS();return S.events.filter(e=>e.rep&&e.rep.days&&e.rep.days.length?(!e.rep.until||e.rep.until>=t):((e.endDate||e.date)>=t))}
+/* ---------- voice entry ---------- */
+let rec=null,recOn=false,voiceQ=[],voiceTotal=0,recErr=false;
+const MIC='<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M12 15a3.5 3.5 0 0 0 3.5-3.5v-6a3.5 3.5 0 1 0-7 0v6A3.5 3.5 0 0 0 12 15Zm6-3.5a1 1 0 1 0-2 0 4 4 0 0 1-8 0 1 1 0 1 0-2 0 6 6 0 0 0 5 5.91V20H8.5a1 1 0 1 0 0 2h7a1 1 0 1 0 0-2H13v-2.59a6 6 0 0 0 5-5.91Z"/></svg>';
+const voiceOK=()=>!!(window.SpeechRecognition||window.webkitSpeechRecognition);
+const voiceEx=()=>{const k=S.kids[0]?S.kids[0].name:'Sam',p=S.programs[0]?S.programs[0].name.split(/\s+/)[0]:'piano';return `${k} has ${p} every Wednesday 5 to 7`};
+function voicePromo(){if(!S.kids.length)return '';return `<div class="panel voicep"><div class="spread"><div><h3>Rather say it?</h3><p class="sub">Tap and talk, like "${esc(voiceEx())}". You check everything before it's saved.</p></div><button class="btn pri" data-act="voice">${MIC} Say it</button></div></div>`}
+function openVoice(){
+  voiceQ=[];
+  openDlg(`<h2>Say it</h2><p class="sub">Who, what, when. For example: "${esc(voiceEx())}", or "${esc(S.kids[1]?S.kids[1].name:S.kids[0].name)} has a class today 6:30 to 8:30".</p>
+  <div class="vstat" id="vstat" role="status" aria-live="polite"></div>
+  <textarea id="vtext" class="vtext" aria-label="What you said" placeholder="Your words show up here. You can also type, or tap the mic on your keyboard."></textarea>
+  <div class="row"><button class="btn" id="vbtn" data-act="vlisten">${MIC} Listen</button><button class="btn pri" data-act="vread">Next: check it</button><button class="btn" data-act="close">Cancel</button></div>`);
+  startRec();
+}
+function setVoiceUI(){const b=document.getElementById('vbtn');if(!b)return;b.dataset.act=recOn?'vstop':'vlisten';b.innerHTML=recOn?'<span class="recdot"></span> Stop':MIC+' Listen again';b.classList.toggle('live',recOn)}
+function vStatus(t,warn){const s=document.getElementById('vstat');if(s){s.textContent=t;s.classList.toggle('warn',!!warn)}}
+function startRec(){
+  const ta=document.getElementById('vtext');if(!ta)return;
+  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+  if(!SR){vStatus('Voice is not built into this browser. Tap the box, then tap the mic on your keyboard and talk.',true);ta.focus();return}
+  try{rec&&rec.abort()}catch(e){}
+  const r=new SR();rec=r;recErr=false;
+  r.lang='en-US';r.interimResults=true;r.continuous=false;r.maxAlternatives=1;
+  const before=ta.value.trim();
+  r.onresult=ev=>{let parts=[];for(let i=0;i<ev.results.length;i++){const t=ev.results[i][0].transcript.trim();if(!t)continue;
+      // Safari can repeat the words so far in each new result: keep the longer one
+      const last=parts[parts.length-1];if(last&&t.toLowerCase().startsWith(last.toLowerCase()))parts[parts.length-1]=t;else parts.push(t)}
+    if(rec===r)ta.value=(before?before+' ':'')+parts.join(' ')};
+  r.onerror=ev=>{if(rec!==r)return;recErr=true;const c=ev.error;
+    vStatus(c==='not-allowed'||c==='service-not-allowed'?'The microphone is blocked for this app. Tap the box and use the mic on your keyboard instead, or allow the microphone for Safari in Settings.':c==='no-speech'?'I didn\'t hear anything. Tap Listen again.':c==='aborted'?'':'Voice stopped ('+c+'). Tap Listen again, or type.',c!=='aborted')};
+  r.onend=()=>{if(rec!==r)return;recOn=false;setVoiceUI();if(!recErr){const v=ta.value.trim();if(v&&v!==before)readVoice();else if(!v)vStatus('I didn\'t hear anything. Tap Listen again.',true)}};
+  try{r.start();recOn=true;vStatus('Listening… speak now. It stops when you pause.');setVoiceUI()}catch(e){recOn=false;vStatus('Voice could not start. Tap the box and use the mic on your keyboard.',true);ta.focus()}
+}
+function stopRec(){if(rec){const r=rec;rec=null;recOn=false;try{r.abort()}catch(e){}}}
+function readVoice(){
+  const ta=document.getElementById('vtext');if(!ta)return;const txt=ta.value.trim();
+  if(!txt){vStatus('Say or type something first.',true);return}
+  stopRec();
+  const rows=KPVoice.parse(txt,{kids:S.kids,programs:S.programs,today:todayS(),guessCat});
+  if(!rows.length){vStatus('I couldn\'t find a kid, day or time in that. Try "'+voiceEx()+'".',true);return}
+  voiceQ=rows;voiceTotal=rows.length;showNextVoice();
+}
+function showNextVoice(){
+  const r=voiceQ.shift();if(!r)return closeDlg();
+  const i=voiceTotal-voiceQ.length;
+  const pre={title:r.title,kids:r.kids,program:r.program,cat:r.cat,date:r.date,endDate:'',start:r.start,end:r.end,place:'',notes:'',rep:r.rep,more:voiceQ.length>0};
+  const miss=r.missing.map(m=>m==='kid'?'which kid':'the time').join(' or ');
+  openDlg(`<h2>Check and save${voiceTotal>1?` <span class="sub">(${i} of ${voiceTotal})</span>`:''}</h2><p class="sub heard">Heard: "${esc(r.heard)}"</p>${miss?`<div class="note warn">I didn't catch ${miss}. Fill it in below.</div>`:''}${r.rep?`<p class="sub">Weekly on ${esc(r.rep.days.map(d=>WD[d]).join(' and '))}, starting ${esc(fmtShort(r.date))}.</p>`:''}${vForm(null,pre)}`);
+}
+dlg.addEventListener('close',()=>{stopRec()});
 setInterval(()=>{if(tab==='today'&&!dlg.open&&!document.activeElement.matches('input,select,textarea'))render()},60000);
 boot();
 }
