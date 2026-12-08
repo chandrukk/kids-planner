@@ -40,7 +40,7 @@ const items = [
 const am = F.morning(items, '2026-12-09', fmt, ['Boo: pasta']);
 assert.ok(am.startsWith('Kids today, Day 2026-12-09')); n++;
 assert.ok(am.includes('- 17:00 to 19:00: RSM (Boo) at RSM Edison. Bring Calculator. Dad drops off. Mom picks up')); n++;
-assert.ok(am.includes('Soccer (Pooh) [changed this week]. Mom drives both ways')); n++;
+assert.ok(am.includes('Soccer (Pooh) [changed this time]. Mom drives both ways')); n++;
 assert.ok(am.includes('Lunch: Boo: pasta')); n++;
 assert.ok(am.includes('Coming up: CML exam 12-11')); n++;
 eq(F.morning([], '2026-12-10', fmt), 'Kids today, Day 2026-12-10\nNothing planned.', 'empty morning');

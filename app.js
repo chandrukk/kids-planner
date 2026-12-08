@@ -66,14 +66,14 @@ function norm(x){
 function boot(){
   loadLocal();
   photosLoad();
-  if(SY)syncPull(true);
+  if(SY&&SY.role==='edit'&&SY.pending)schedulePush(0);else if(SY)syncPull(true);
   if('serviceWorker' in navigator){try{navigator.serviceWorker.register('sw.js').catch(()=>{})}catch(e){}}
 }
 function loadLocal(){let r=null;try{r=localStorage.getItem('kidsplanner')}catch(e){}
   if(r){try{S=norm(JSON.parse(r))}catch(e){try{localStorage.setItem('kidsplanner-damaged-'+Date.now(),r)}catch(x){}S=norm({});loadErr='Your saved planner could not be read, so it was set aside on this phone. Restore a backup file from the Family tab.'}}
   loaded=true;safeRender()}
 function safeRender(){try{render()}catch(e){console.error(e);try{localStorage.setItem('kidsplanner-damaged-'+Date.now(),JSON.stringify(S))}catch(x){}S=norm({});loadErr='Something in the saved planner was broken. Restore a backup file from the Family tab.';render()}}
-function flushNow(){if(saveTimer){clearTimeout(saveTimer);saveTimer=null}if(dirty&&mode!=='db'){try{localStorage.setItem('kidsplanner',JSON.stringify(S))}catch(e){}dirty=false;schedulePush()}}
+function flushNow(){if(saveTimer){clearTimeout(saveTimer);saveTimer=null}if(dirty&&mode!=='db'){try{localStorage.setItem('kidsplanner',JSON.stringify(S))}catch(e){}dirty=false;schedulePush(0)}}
 addEventListener('pagehide',flushNow);document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')flushNow()});
 
 /* ---------- model ---------- */
@@ -497,10 +497,11 @@ function vevent(e,only,recurId){
     let cnt=e.rep.count;if(e.rep.count&&e.rep.until){const all=(()=>{const k=filter;filter=new Set();const x=occ(e.date,e.rep.until).filter(o=>o.e.id===e.id);filter=k;return x})();if(all.length<e.rep.count)cnt=0}
     if(cnt)r+=';COUNT='+cnt;else if(e.rep.until)r+=';UNTIL='+(e.start?addD(e.rep.until,1).replace(/-/g,'')+'T045959Z':e.rep.until.replace(/-/g,''));
     L.push(r);
-    const keep=filter;filter=new Set();const offs=occ(e.date,e.rep.until||addD(todayS(),730)).filter(o=>o.e.id===e.id&&o.off).map(o=>o.orig||o.date);filter=keep;
+    const keep=filter;filter=new Set();const mine=occ(e.date,e.rep.until||addD(todayS(),730)).filter(o=>o.e.id===e.id);filter=keep;
+    const offs=mine.filter(o=>o.off).map(o=>o.orig||o.date),real=new Set(mine.map(o=>o.orig||o.date));
     if(offs.length)L.push(e.start?'EXDATE;TZID=America/New_York:'+offs.map(d=>d.replace(/-/g,'')+'T'+e.start.replace(':','')+'00').join(','):'EXDATE;VALUE=DATE:'+offs.map(d=>d.replace(/-/g,'')).join(','));
     // Dates changed on their own go in as their own events with the series' UID and RECURRENCE-ID.
-    Object.keys(e.ovr||{}).filter(k=>!offs.includes(k)).forEach(k=>{const x=KPFamily.onDate(e,k);const o=e.ovr[k];extra.push(...vevent(x,o.date||k,e.start?'RECURRENCE-ID;TZID=America/New_York:'+k.replace(/-/g,'')+'T'+e.start.replace(':','')+'00':'RECURRENCE-ID;VALUE=DATE:'+k.replace(/-/g,'')))});
+    Object.keys(e.ovr||{}).filter(k=>real.has(k)&&!offs.includes(k)).forEach(k=>{const x=KPFamily.onDate(e,k);const o=e.ovr[k];extra.push(...vevent(x,o.date||k,e.start?'RECURRENCE-ID;TZID=America/New_York:'+k.replace(/-/g,'')+'T'+e.start.replace(':','')+'00':'RECURRENCE-ID;VALUE=DATE:'+k.replace(/-/g,'')))});
   }
   if(recurId)L.push(recurId);
   const kn=(e.kids||[]).map(k=>(kid(k)||{}).name).filter(Boolean).join(', '),pr=prog(e.program);
@@ -707,7 +708,7 @@ setInterval(()=>{if(tab==='today'&&!dlg.open&&!document.activeElement.matches('i
 /* ---------- summaries (B4), drivers (B6) ---------- */
 const FMT={day:fmtDay,short:fmtShort,time:fmtT};
 function digestItems(from,to){const k=filter;filter=new Set();let l;try{l=occ(from,to)}finally{filter=k}
-  return l.filter(o=>!o.off&&(!o.multi||o.first)).map(o=>({date:o.date,title:o.e.title,start:o.e.start,end:o.e.end,kids:(o.e.kids||[]).map(x=>(kid(x)||{}).name).filter(Boolean),place:o.e.place,bring:o.e.bring||[],got:(o.e.got||{})[o.orig||o.date]||[],drop:drv(o.e.drop),pick:drv(o.e.pick),changed:!!o.e.changed,cat:o.e.cat,needsDriver:S.drivers.length>0&&needsDriver(o.e)}))}
+  return l.filter(o=>!o.off&&(!o.multi||o.first)).map(o=>({date:o.date,title:o.e.title,start:o.e.start,end:o.e.end,kids:(o.e.kids||[]).map(x=>(kid(x)||{}).name).filter(Boolean),place:o.e.place,bring:o.e.bring||[],got:(o.e.got||{})[o.orig||o.date]||[],drop:drv(o.e.drop),pick:drv(o.e.pick),changed:!!o.e.changed,note:o.e.changed&&o.e.ovr&&o.e.ovr[o.orig]?o.e.ovr[o.orig].note||'':'',cat:o.e.cat,needsDriver:S.drivers.length>0&&needsDriver(o.e)}))}
 function lunchFor(d){const w=(pd(d).getDay()+6)%7;if(w>4)return [];const L=S.lunch[mon(d)]||{};return S.kids.map(k=>L[k.id]&&L[k.id][w]?k.name+': '+L[k.id][w]:'').filter(Boolean)}
 const digestWeek=()=>{const t=todayS(),wd=pd(t).getDay();return wd===0||wd===6?mon(addD(t,7-((wd+6)%7))):mon(t)};
 function morningText(d){return KPFamily.morning(digestItems(d,addD(d,8)),d,FMT,lunchFor(d))}
@@ -772,24 +773,29 @@ async function syncPull(force){
   try{
     const r=await GH.pull(SY.gist,SY.role==='edit'?SY.token:'');
     if(r.owner&&r.owner!==SY.owner){SY.owner=r.owner;sySave()}
-    if((r.env.rev||0)>(SY.rev||0)||(!canEdit&&(r.env.rev||0)!==(SY.rev||0))){const obj=await KPSync.open(r.env,SY.key);SY.rev=r.env.rev||0;sySave();if(!canEdit||!(dirty||pushTimer))applyRemote(obj)}
+    if((r.env.rev||0)>(SY.rev||0)||(!canEdit&&(r.env.rev||0)!==(SY.rev||0))){const obj=await KPSync.open(r.env,SY.key);if(!canEdit||!(dirty||pushTimer||SY.pending)){SY.rev=r.env.rev||0;sySave();applyRemote(obj)}}
     else if(canEdit&&(!r.hasFeed||Date.now()-Date.parse(r.env.at||0)>20*3600e3))schedulePush(0);
     syncErr='';syncAt=Date.now();
   }catch(e){syncErr=KPSync.why(e)}
   syncBusy=false;if(tab==='family'&&!dlg.open)safeRender();
 }
-function schedulePush(ms){if(!SY||SY.role!=='edit')return;clearTimeout(pushTimer);pushTimer=setTimeout(syncPush,ms==null?2500:ms)}
+function schedulePush(ms){if(!SY||SY.role!=='edit')return;if(!SY.pending){SY.pending=true;sySave()}clearTimeout(pushTimer);pushTimer=setTimeout(syncPush,ms==null?2500:ms)}
 async function syncPush(){
   pushTimer=null;if(!SY||SY.role!=='edit')return;
   if(syncBusy){return schedulePush(3000)}
   syncBusy=true;
   try{
     const r=await GH.pull(SY.gist,SY.token);
-    if((r.env.rev||0)>(SY.rev||0)){const obj=await KPSync.open(r.env,SY.key);SY.rev=r.env.rev;sySave();applyRemote(obj);toast('The planner was changed on another phone, so that version is loaded. Check your last change.');syncBusy=false;return}
+    if((r.env.rev||0)>(SY.rev||0)){
+      // Another editing phone saved first: keep its planner, lay this phone's events on top by id, and keep a copy of this phone's version.
+      const obj=norm(await KPSync.open(r.env,SY.key));try{localStorage.setItem('kidsplanner-conflict-'+Date.now(),JSON.stringify(S))}catch(e){}
+      const byId=new Map(obj.events.map(e=>[e.id,e]));S.events.forEach(e=>byId.set(e.id,e));obj.events=[...byId.values()];
+      S=norm(obj);SY.rev=r.env.rev;toast('Merged with changes from your other phone. Check your last change.');safeRender();
+    }
     S.rev=(SY.rev||0)+1;
     const env=await KPSync.seal(S,SY.key,S.rev);
     const p=await GH.push(SY.token,SY.gist,env,feedICS());
-    SY.rev=S.rev;if(p.owner)SY.owner=p.owner;sySave();try{localStorage.setItem('kidsplanner',JSON.stringify(S))}catch(e){}
+    SY.rev=S.rev;SY.pending=false;if(p.owner)SY.owner=p.owner;sySave();try{localStorage.setItem('kidsplanner',JSON.stringify(S))}catch(e){}
     syncErr='';syncAt=Date.now();
   }catch(e){syncErr=KPSync.why(e);if(e&&e.message==='offline'||e&&e.message==='rate-limit')schedulePush(5*60e3)}
   syncBusy=false;if(tab==='family'&&!dlg.open)safeRender();
@@ -825,7 +831,7 @@ function vSync(){
   const ago=syncAt?Math.max(0,Math.round((Date.now()-syncAt)/60000)):null;
   const status=`${syncBusy?'<p class="sub">Syncing…</p>':''}${syncErr?`<div class="note warn">${esc(syncErr)}</div>`:''}${SY&&ago!=null&&!syncErr?`<p class="sub">Last synced ${ago<1?'just now':ago+' min ago'}.</p>`:''}`;
   const feed=syncFeed();
-  const feedHTML=feed?`<h3 style="margin-top:14px">Kids calendar on this phone</h3><p class="sub">Subscribe once on each phone. Every class, exam and date shows up in the Calendar app with alerts, plus the morning summary and Sunday digest, and it updates itself (about every hour). If you added events to iPhone Calendar before, delete those copies so nothing shows twice.</p><div class="row"><a class="btn pri" href="${esc(KPSync.webcal(feed))}">Subscribe in Calendar</a></div><p class="sub">Anyone with the calendar link can read the schedule, so don't post it publicly. The planner itself is encrypted.</p>`:'';
+  const feedHTML=feed?`<h3 style="margin-top:14px">Kids calendar on this phone</h3><p class="sub">Subscribe once on each phone. Every class, exam and date shows up in the Calendar app with alerts, plus the morning summary and Sunday digest, and it updates itself (about every hour). If you added events to iPhone Calendar before, delete those copies so nothing shows twice.</p><div class="row"><a class="btn pri" href="${esc(KPSync.webcal(feed))}">Subscribe in Calendar</a></div><p class="sub">When iPhone shows the subscription, turn <b>Remove Alerts</b> off (Calendar, Calendars, the "i" next to Kids), or no alerts will ring. Summaries are made two weeks ahead each time the planner changes or is opened, so open Kids Planner at least once a week.</p><p class="sub">Anyone with the calendar link can read the schedule, so don't post it publicly. The planner itself is encrypted.</p>`:'';
   if(!SY){
     if(!canEdit)return '';
     return `<div class="sect" id="sync"><h2>Share with your wife's phone</h2>${status}<p class="sub">Your planner is copied to a private GitHub gist, locked with a key only your phones have. Her phone shows it (view only) and stays up to date, and both phones can subscribe to the Kids calendar for alerts.</p>
@@ -865,7 +871,7 @@ document.addEventListener('change',ev=>{const t=ev.target,d=t.dataset;
   if(d.picklead!=null){S.pickLead=+t.value;save();return}
   if(d.digest){S.digest[d.digest]=t.value;save();return}
 });
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')syncPull()});
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState!=='visible')return;if(SY&&SY.role==='edit'&&SY.pending&&!pushTimer)schedulePush(0);else syncPull()});
 // Refresh the "what to bring" ideas as the event name or type changes.
 let bsugT;document.addEventListener('input',ev=>{const t=ev.target,f=t.closest&&t.closest('form[data-form=event]');if(!f||!['title','cat','bring'].includes(t.name))return;clearTimeout(bsugT);bsugT=setTimeout(()=>{const box=f.querySelector('[data-bsug]');if(box)box.outerHTML=bringChips({title:f.elements.title.value,cat:f.elements.cat.value,bring:KPFamily.parseBring(f.elements.bring.value)})},250)});
 document.addEventListener('change',ev=>{const t=ev.target;if(t.name==='cat'&&t.closest('form[data-form=event]'))t.dispatchEvent(new Event('input',{bubbles:true}))});

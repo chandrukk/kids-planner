@@ -105,7 +105,7 @@
     const when = it.start ? fmt.time(it.start) + (it.end ? ' to ' + fmt.time(it.end) : '') : 'All day';
     let s = when + ': ' + it.title + (it.kids && it.kids.length ? ' (' + it.kids.join(', ') + ')' : '');
     if (it.place) s += ' at ' + it.place;
-    if (it.changed) s += ' [changed this week]';
+    if (it.changed) s += ' [changed' + (it.note ? ': ' + it.note : ' this time') + ']';
     const extra = [];
     const left = (it.bring || []).filter((b) => !(it.got || []).includes(b));
     if (left.length) extra.push('Bring ' + left.join(', '));

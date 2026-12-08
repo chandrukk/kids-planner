@@ -41,7 +41,7 @@ Get a free Gemini API key at https://aistudio.google.com/apikey (or reuse the on
 1. On GitHub: Settings, Developer settings, Personal access tokens, **Tokens (classic)**, Generate new token, tick only **gist**. (The Family tab has a link that opens this page with "gist" already ticked.)
 2. In Kids Planner on your phone: Family, **Share with your wife's phone**, paste the token, **Turn on sharing**.
 3. Send the join code to the other phone. There, open Kids Planner **from the home screen** (home screen apps keep their own storage, separate from Safari), go to Family, **Join a shared planner**, and paste the code.
-4. On each phone, tap **Subscribe in Calendar** for the Kids calendar. If you added events to iPhone Calendar before, delete those copies.
+4. On each phone, tap **Subscribe in Calendar** for the Kids calendar. When iPhone shows the new calendar, turn **Remove Alerts** off so the alerts ring. If you added events to iPhone Calendar before, delete those copies.
 
 The token stays on your phone and is not in backup files or the join code.
 
