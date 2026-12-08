@@ -20,7 +20,7 @@ const fmtT=t=>{if(!t)return '';let[h,m]=t.split(':').map(Number);const ap=h>=12?
 const toMin=t=>{const[h,m]=t.split(':').map(Number);return h*60+m};
 const leadTxt=m=>(m=+m||0)>=1440?(m/1440)+(m===1440?' day':' days'):m>=60?(m/60)+(m===60?' hour':' hours'):m+' min';
 
-let S={v:1,kids:[],programs:[],events:[],lunch:{},fav:[],lead:{}};
+let S={v:1,kids:[],programs:[],events:[],lunch:{},fav:[],lead:{},drivers:[],pickLead:15,digest:{morning:'07:00',sunday:'18:00'},rev:0};
 let canEdit=true,db=null,ref=null,mode='local',loaded=false,ready=false,loadErr='';
 let tab='today',filter=new Set(),weekStart=mon(todayS()),monthCur=todayS().slice(0,7),monthSel=todayS(),lunchWeek=mon(todayS());
 let importRows=[],importProg='';
@@ -36,13 +36,13 @@ async function flush(){
   try{
     const body=JSON.parse(JSON.stringify(S));
     if(mode==='db')await ref.set(body);
-    else{try{localStorage.setItem('kidsplanner',JSON.stringify(body))}catch(e){}}
+    else{try{localStorage.setItem('kidsplanner',JSON.stringify(body))}catch(e){}schedulePush()}
   }catch(e){toast('Could not save. Check your connection.');}
   saving=false;if(again){again=false;flush();return}
   if(!saveTimer)dirty=false;
 }
 function norm(x){
-  const o=Object.assign({v:1,kids:[],programs:[],events:[],lunch:{},fav:[],lead:{}},x||{});
+  const o=Object.assign({v:1,kids:[],programs:[],events:[],lunch:{},fav:[],lead:{},drivers:[],pickLead:15,digest:null,rev:0},x||{});
   ['kids','programs','events','fav'].forEach(k=>{if(!Array.isArray(o[k]))o[k]=[]});
   if(typeof o.lunch!=='object'||!o.lunch)o.lunch={};
   if(typeof o.lead!=='object'||!o.lead)o.lead={};
@@ -50,6 +50,12 @@ function norm(x){
   o.events=o.events.filter(e=>e&&typeof e==='object'&&D.test(e.date)).map(e=>Object.assign({},e,{endDate:D.test(e.endDate||'')?e.endDate:'',start:T.test(e.start||'')?e.start:'',end:T.test(e.end||'')?e.end:'',kids:Array.isArray(e.kids)?e.kids:[],skip:Array.isArray(e.skip)?e.skip.filter(x=>D.test(x)):[],rep:e.rep&&Array.isArray(e.rep.days)?{days:e.rep.days.map(Number).filter(x=>x>=0&&x<7),until:D.test(e.rep.until||'')?e.rep.until:'',count:+e.rep.count||0}:null}));
   o.events=o.events.map(e=>Object.assign(e,{id:String(e.id||uid()),title:String(e.title??''),cat:own(CATS,e.cat)?e.cat:'other',program:typeof e.program==='string'?e.program:'',place:String(e.place??''),notes:String(e.notes??''),kids:e.kids.map(String)}));
   o.events.forEach(e=>{if(e.rep){e.rep.interval=Math.max(1,Math.min(8,parseInt(e.rep.interval,10)||1));if(!e.rep.days.length)e.rep=null}});
+  if(!Array.isArray(o.drivers))o.drivers=[];o.drivers=o.drivers.filter(d=>d&&typeof d==='object'&&d.id).map(d=>({id:String(d.id),name:String(d.name??'Driver').slice(0,40)}));
+  const dv=id=>typeof id==='string'&&o.drivers.some(d=>d.id===id)?id:'';
+  o.events.forEach(e=>{e.bring=KPFamily.cleanBring(e.bring);e.got=KPFamily.cleanGot(e.got,e.bring,todayS());e.drop=dv(e.drop);e.pick=dv(e.pick);if(e.rep){e.ovr=KPFamily.cleanOvr(e.ovr);Object.values(e.ovr).forEach(v=>{if(v.drop&&!dv(v.drop))delete v.drop;if(v.pick&&!dv(v.pick))delete v.pick})}else delete e.ovr});
+  o.pickLead=[0,5,10,15,20,30,45,60].includes(+o.pickLead)?+o.pickLead:15;
+  const T5=/^\d{2}:\d{2}$/,dg=o.digest&&typeof o.digest==='object'?o.digest:{morning:'07:00',sunday:'18:00'};o.digest={morning:T5.test(dg.morning||'')?dg.morning:'',sunday:T5.test(dg.sunday||'')?dg.sunday:''};
+  o.rev=Math.max(0,parseInt(o.rev,10)||0);
   o.programs=o.programs.filter(p=>p&&typeof p==='object'&&p.id).map(p=>({id:String(p.id),name:String(p.name??'Program')}));
   o.fav=o.fav.filter(f=>typeof f==='string'&&f.trim());
   const L={};Object.entries(o.lunch).forEach(([w,v])=>{if(/^\d{4}-\d{2}-\d{2}$/.test(w)&&v&&typeof v==='object'){L[w]={};Object.entries(v).forEach(([k,a])=>{if(Array.isArray(a))L[w][k]=[0,1,2,3,4].map(i=>typeof a[i]==='string'?a[i]:'')})}});o.lunch=L;
@@ -60,13 +66,14 @@ function norm(x){
 function boot(){
   loadLocal();
   photosLoad();
+  if(SY&&SY.role==='edit'&&SY.pending)schedulePush(0);else if(SY)syncPull(true);
   if('serviceWorker' in navigator){try{navigator.serviceWorker.register('sw.js').catch(()=>{})}catch(e){}}
 }
 function loadLocal(){let r=null;try{r=localStorage.getItem('kidsplanner')}catch(e){}
   if(r){try{S=norm(JSON.parse(r))}catch(e){try{localStorage.setItem('kidsplanner-damaged-'+Date.now(),r)}catch(x){}S=norm({});loadErr='Your saved planner could not be read, so it was set aside on this phone. Restore a backup file from the Family tab.'}}
   loaded=true;safeRender()}
 function safeRender(){try{render()}catch(e){console.error(e);try{localStorage.setItem('kidsplanner-damaged-'+Date.now(),JSON.stringify(S))}catch(x){}S=norm({});loadErr='Something in the saved planner was broken. Restore a backup file from the Family tab.';render()}}
-function flushNow(){if(saveTimer){clearTimeout(saveTimer);saveTimer=null}if(dirty&&mode!=='db'){try{localStorage.setItem('kidsplanner',JSON.stringify(S))}catch(e){}dirty=false}}
+function flushNow(){if(saveTimer){clearTimeout(saveTimer);saveTimer=null}if(dirty&&mode!=='db'){try{localStorage.setItem('kidsplanner',JSON.stringify(S))}catch(e){}dirty=false;schedulePush(0)}}
 addEventListener('pagehide',flushNow);document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')flushNow()});
 
 /* ---------- model ---------- */
@@ -74,6 +81,10 @@ const kid=id=>S.kids.find(k=>k.id===id);
 const prog=id=>S.programs.find(p=>p.id===id);
 const kidColor=id=>(kid(id)||{}).color||'#999';
 const own=(o,k)=>Object.prototype.hasOwnProperty.call(o,k);
+const drv=id=>(S.drivers.find(d=>d.id===id)||{}).name||'';
+const bringLeft=(e,d)=>(e.bring||[]).filter(b=>!((e.got||{})[d]||[]).includes(b));
+const needsDriver=e=>!!(e.start&&(e.kids||[]).length&&['class','sport','exam','appt','meeting'].includes(e.cat));
+function driveTxt(e){const a=drv(e.drop),b=drv(e.pick);if(!a&&!b)return S.drivers.length&&needsDriver(e)?'No driver yet':'';if(a&&a===b)return a+' drives';return [a&&a+' drops',b&&b+' picks up'].filter(Boolean).join(', ')}
 const leadFor=c=>(own(S.lead,c)&&Array.isArray(S.lead[c]))?S.lead[c]:(own(LEAD_DEF,c)?LEAD_DEF[c]:[60]);
 function blockedDates(){
   const m={};
@@ -85,14 +96,17 @@ function occ(from,to){
   for(const e of S.events){
     if(e.rep&&e.rep.days&&e.rep.days.length){
       let d=e.date,n=0,i=0;const until=e.rep.until||'9999-12-31',max=e.rep.count||0,iv=e.rep.interval||1,w0=mon(e.date);
-      while(d<=to&&d<=until&&i<3000){
+      // A date moved later or earlier than the range still has to be reached, so look past "to" for moved dates.
+      const ov=e.ovr||{};let lim=to;for(const k in ov)if(k>lim&&ov[k].date&&ov[k].date<=to)lim=k;
+      while(d<=lim&&d<=until&&i<3000){
         i++;
         if(e.rep.days.includes(pd(d).getDay())&&(iv===1||Math.round((pd(mon(d))-pd(w0))/6048e5)%iv===0)){
           n++;if(max&&n>max)break;
-          if(d>=from){
+          const shown=ov[d]&&ov[d].date||d;
+          if(shown>=from&&shown<=to){
             const skipped=(e.skip||[]).includes(d);
-            const blocked=e.program&&bl[e.program]&&bl[e.program].has(d);
-            out.push({e,date:d,off:skipped||blocked,why:blocked?'No class':skipped?'Skipped':'',n,max});
+            const blocked=e.program&&bl[e.program]&&bl[e.program].has(shown);
+            out.push({e:KPFamily.onDate(e,d),date:shown,orig:d,off:skipped||blocked,why:blocked?'No class':skipped?'Skipped':'',n,max});
           }
         }
         d=addD(d,1);
@@ -156,9 +170,12 @@ function itemHTML(o,showDate){
   if(e.cat==='exam')tags.push(`<span class="tag exam">Exam</span>`);
   if(e.cat==='break')tags.push(`<span class="tag">No class</span>`);
   if(o.max)tags.push(`<span class="tag">${o.n} of ${o.max}</span>`);
+  if(e.changed&&!o.off)tags.push(`<span class="tag chg">Changed this time</span>`);
+  if(!o.off){const left=bringLeft(e,o.orig||o.date);if(left.length)tags.push(`<span class="tag bring">Bring ${left.length}</span>`);
+    const dr=driveTxt(e);if(dr)tags.push(`<span class="tag drv">${esc(dr)}</span>`)}
   const time=e.start?`${fmtT(e.start)}${e.end?`<small>to ${fmtT(e.end)}</small>`:''}`:`All day${o.multi?`<small>to ${esc(fmtShort(e.endDate).replace(/^\w+, /,''))}</small>`:''}`;
   const meta=[showDate?esc(fmtShort(o.date)):'',ks.map(k=>esc(kid(k).name)).join(', '),pr?esc(pr.name):'',e.place?esc(e.place):''].filter(Boolean).map(x=>`<span>${x}</span>`).join('');
-  return `<button class="item${o.off?' off':''}" data-ev="${esc(e.id)}" data-date="${esc(o.date)}"><span class="t">${time}</span><span class="bar">${bar}</span><span><span class="ti">${esc(e.title)}</span><span class="me">${meta}${tags.join('')}</span></span></button>`;
+  return `<button class="item${o.off?' off':''}" data-ev="${esc(e.id)}" data-date="${esc(o.orig||o.date)}"><span class="t">${time}</span><span class="bar">${bar}</span><span><span class="ti">${esc(e.title)}</span><span class="me">${meta}${tags.join('')}</span></span></button>`;
 }
 function dayList(d,list){const arr=list.filter(o=>o.date===d);return arr.length?arr.map(o=>itemHTML(o)).join(''):'<div class="empty">Nothing planned</div>'}
 function lunchLine(d){const wk=mon(d),w=(pd(d).getDay()+6)%7;if(w>4)return '';const L=S.lunch[wk]||{};const ks=S.kids.filter(k=>!filter.size||filter.has(k.id));const parts=ks.map(k=>L[k.id]&&L[k.id][w]?`<span><span class="dot" style="background:${esc(k.color)}"></span> ${esc(k.name)}: ${esc(L[k.id][w])}</span>`:'').filter(Boolean);return parts.length?`<div class="me" style="font-size:14px;color:var(--mute);display:flex;flex-wrap:wrap;gap:6px 14px">Lunch ${parts.join('')}</div>`:''}
@@ -170,6 +187,8 @@ function vToday(){
     <div class="sect"><div class="spread"><h2>Today</h2><span class="sub">${todays.filter(o=>!o.off).length} planned, ${left} still to come</span></div>${lunchLine(t)}<div class="list">${dayList(t,list)}</div></div>
     <div class="sect"><h2>Tomorrow</h2>${lunchLine(tm)}<div class="list">${dayList(tm,list)}</div></div>
   </div><div>
+    ${drivingToday(list,t)}
+    <div class="sect"><h2>Summaries</h2><p class="sub">A note of today, or the week ahead, to read or send.</p>${vDigestBtns()}</div>
     <div class="sect"><h2>Coming up</h2><p class="sub">Exams, school dates, meetings and deadlines in the next two weeks.</p><div class="list">${upcoming.length?upcoming.map(o=>itemHTML(o,true)).join(''):'<div class="empty">Nothing big in the next two weeks</div>'}</div></div>
   </div></div>`;
 }
@@ -220,9 +239,12 @@ function vForm(e,pre){
     <div class="days">${[1,2,3,4,5,6,0].map(d=>`<label><input type="checkbox" name="days" value="${d}" ${r.days.includes(d)?'checked':''}>${WD[d]}</label>`).join('')}</div>
     <div class="form"><label>Until<input type="date" name="until" value="${esc(r.until)}"></label><label>Or number of sessions<input type="number" min="0" max="200" name="count" value="${r.count||''}" placeholder="e.g. 10"></label><label>Every<select name="interval">${[1,2,3,4].map(n=>`<option value="${n}" ${(r.interval||1)===n?'selected':''}>${n===1?'week':n+' weeks'}</option>`).join('')}</select></label></div>
     <p class="sub">"No class or break" dates in the same program skip these sessions automatically.</p></div>
-  <label class="full">Notes<textarea name="notes" style="min-height:80px" placeholder="Bring calculator">${esc(x.notes)}</textarea></label>
+  <div class="full"><label>What to bring<textarea name="bring" style="min-height:70px" placeholder="One per line, like calculator">${esc((x.bring||[]).join('\n'))}</textarea></label>${bringChips(x)}</div>
+  ${S.drivers.length?`<label>Drops off<select name="drop"><option value="">Not set</option>${S.drivers.map(d=>`<option value="${esc(d.id)}" ${x.drop===d.id?'selected':''}>${esc(d.name)}</option>`).join('')}</select></label><label>Picks up<select name="pick"><option value="">Not set</option>${S.drivers.map(d=>`<option value="${esc(d.id)}" ${x.pick===d.id?'selected':''}>${esc(d.name)}</option>`).join('')}</select></label>`:`<p class="full sub">Add drivers on the Family tab to say who drops off and picks up.</p>`}
+  <label class="full">Notes<textarea name="notes" style="min-height:80px" placeholder="Room 204">${esc(x.notes)}</textarea></label>
   <div class="full row"><button class="btn pri">${e?'Save changes':pre?'Looks good, save':'Add event'}</button>${pre&&pre.more?'<button type="button" class="btn" data-act="vskip">Skip this one</button>':''}${e||pre?'<button type="button" class="btn" data-act="close">Cancel</button>':''}</div></form>`;
 }
+function bringChips(x){const sg=KPFamily.suggestBring(x.title,x.cat,x.bring);return `<div class="row bsug" data-bsug>${sg.length?'<span class="sub">Ideas:</span>'+sg.map(b=>`<button type="button" class="chip" data-addbring="${esc(b)}">+ ${esc(b)}</button>`).join(''):''}</div>`}
 function vImport(){
   let h=`<div class="cols"><div class="sect"><h2>Paste dates from an email</h2><p class="sub">Paste a newsletter like RSM's "Important Dates". Each line that starts with a date becomes an event you can review before saving.</p>
   <textarea id="paste" aria-label="Pasted newsletter text" placeholder="November 5: CML for Gr 4-9; Round 1&#10;November 8: Diwali. No classes&#10;November 25 - 28: Thanksgiving Break"></textarea>
@@ -247,6 +269,7 @@ function vFamily(){
   h+=S.programs.map(p=>{const next=list.filter(o=>o.e.program===p.id&&!o.off&&(!o.multi||o.first)).slice(0,4);return `<div class="panel"><div class="spread"><h3>${esc(p.name)}</h3>${ro?'':`<button class="btn sm bad" data-delprog="${esc(p.id)}">Remove</button>`}</div><div class="list">${next.length?next.map(o=>itemHTML(o,true)).join(''):'<div class="empty">No upcoming dates</div>'}</div></div>`}).join('');
   if(!ro)h+=`<form class="row" data-form="prog"><input name="name" aria-label="Program name" placeholder="Program name, like RSM Edison" required style="flex:1;min-width:200px"><button class="btn pri">Add program</button></form>`;
   h+='</div>';
+  h+=vDrivers()+vSummaries()+vSync();
   if(!ro){h+=`<div class="sect"><h2>Reminders</h2><p class="sub">How long before each type of event your phone alerts you, and when it shows as "Coming up" in the app. Alerts are set when you add events to iPhone Calendar, so change these first.</p><div class="scroll"><table><tbody>${Object.entries(CATS).filter(([k])=>k!=='break').map(([k,v])=>`<tr><td>${v}</td><td><select data-lead="${k}" aria-label="${v} reminder">${[[],[30],[60],[120],[1440],[1440,60],[2880],[10080]].map(a=>`<option value="${a.join(',')}" ${a.join(',')===leadFor(k).join(',')?'selected':''}>${a.length?a.map(leadTxt).join(' and ')+' before':'No reminder'}</option>`).join('')}</select></td></tr>`).join('')}</tbody></table></div></div>
   <div class="sect"><h2>iPhone Calendar</h2><p class="sub">Adds every upcoming event and series, with alerts and without the no-class dates. Make a shared calendar called "Kids" in the Calendar app, share it with your wife, and pick it when iPhone asks. Adding twice makes duplicates, so delete the old copies first if you add everything again.</p><div class="row"><button class="btn pri" data-act="icsall">Add everything to iPhone Calendar</button></div></div>
   ${vKey()}
@@ -259,18 +282,43 @@ const dlg=document.getElementById('dlg'),dlgb=document.getElementById('dlgbody')
 function openDlg(html){dlgb.innerHTML=html;try{if(!dlg.open)dlg.showModal()}catch(e){dlg.setAttribute("open","")}dlgb.scrollTop=0}
 function closeDlg(){try{dlg.close()}catch(e){dlg.removeAttribute('open')}}
 function detail(id,date){
-  const e=S.events.find(x=>x.id===id);if(!e)return;
+  const base=S.events.find(x=>x.id===id);if(!base)return;
+  const isRep=!!(base.rep&&base.rep.days&&base.rep.days.length);
+  const e=isRep?KPFamily.onDate(base,date):base;
+  const ov=isRep&&base.ovr&&base.ovr[date];
+  const shown=ov&&ov.date||date;
   const pr=prog(e.program),ks=(e.kids||[]).filter(kid).map(k=>kid(k).name).join(', ');
-  const rep=e.rep&&e.rep.days&&e.rep.days.length?`Every ${(e.rep.interval||1)>1?e.rep.interval+' weeks on ':''}${e.rep.days.map(d=>WD[d]).join(', ')}${e.rep.count?`, ${e.rep.count} sessions`:e.rep.until?` until ${fmtShort(e.rep.until)}`:''}`:'';
-  const skipped=(e.skip||[]).includes(date);
-  const offs=rep?occ(todayS(),addD(todayS(),366)).filter(o=>o.e===e&&o.off).map(o=>fmtShort(o.date)):[];
-  openDlg(`<h2>${esc(e.title)}</h2><dl class="kv"><dt>When</dt><dd>${esc(fmtDay(e.endDate&&e.endDate>e.date&&!rep?e.date:date))}${e.endDate&&e.endDate>e.date&&!rep?' to '+esc(fmtShort(e.endDate)):''}${e.start?', '+fmtT(e.start)+(e.end?' to '+fmtT(e.end):'')+(e.endDate&&e.endDate>e.date&&!rep?' each day':''):''}</dd>${rep?`<dt>Repeats</dt><dd>${esc(rep)}</dd>`:''}${ks?`<dt>For</dt><dd>${esc(ks)}</dd>`:''}<dt>Type</dt><dd>${CATS[e.cat]||'Other'}</dd>${pr?`<dt>Program</dt><dd>${esc(pr.name)}</dd>`:''}${e.place?`<dt>Where</dt><dd>${esc(e.place)}</dd>`:''}${e.notes?`<dt>Notes</dt><dd style="white-space:pre-wrap">${esc(e.notes)}</dd>`:''}<dt>Reminder</dt><dd>${esc(leadFor(e.cat).length?leadFor(e.cat).map(leadTxt).join(' and ')+' before':'None')}</dd></dl>
-  ${offs.length?`<p class="sub">The ${offs.length} skipped or no-class date${offs.length>1?'s are':' is'} left out for you (${esc(offs.slice(0,6).join('; '))}${offs.length>6?'; ...':''}). If you skip more dates later, add the series again.</p>`:''}
+  const rep=isRep?`Every ${(e.rep.interval||1)>1?e.rep.interval+' weeks on ':''}${e.rep.days.map(d=>WD[d]).join(', ')}${e.rep.count?`, ${e.rep.count} sessions`:e.rep.until?` until ${fmtShort(e.rep.until)}`:''}`:'';
+  const skipped=(base.skip||[]).includes(date);
+  const offs=rep?occ(todayS(),addD(todayS(),366)).filter(o=>o.e.id===e.id&&o.off).map(o=>fmtShort(o.date)):[];
+  const chg=ov?KPFamily.describeChange(base,date,{day:fmtShort,time:fmtT}):'';
+  const got=(base.got||{})[date]||[];
+  const bring=(e.bring||[]).length?`<div class="sect bringbox"><h3>What to bring</h3><div class="blist">${e.bring.map(b=>canEdit?`<label class="ck"><input type="checkbox" data-got="${esc(base.id)}" data-gd="${esc(date)}" value="${esc(b)}" ${got.includes(b)?'checked':''}> ${esc(b)}</label>`:`<div>${got.includes(b)?'✓ ':'• '}${esc(b)}</div>`).join('')}</div>${isRep?'<p class="sub">Ticks are for this date only.</p>':''}</div>`:'';
+  const dr=[drv(e.drop)&&'Drops off: '+drv(e.drop),drv(e.pick)&&'Picks up: '+drv(e.pick)+(e.start?` (leave by ${fmtT(KPFamily.pickupAt(e.start,e.end,S.pickLead))})`:'')].filter(Boolean).join('. ');
+  const feed=syncFeed();
+  openDlg(`<h2>${esc(e.title)}</h2>${chg?`<div class="note chgnote">Changed for ${esc(fmtShort(date))} only: ${esc(chg)}</div>`:''}<dl class="kv"><dt>When</dt><dd>${esc(fmtDay(e.endDate&&e.endDate>e.date&&!rep?e.date:shown))}${e.endDate&&e.endDate>e.date&&!rep?' to '+esc(fmtShort(e.endDate)):''}${e.start?', '+fmtT(e.start)+(e.end?' to '+fmtT(e.end):'')+(e.endDate&&e.endDate>e.date&&!rep?' each day':''):''}</dd>${rep?`<dt>Repeats</dt><dd>${esc(rep)}</dd>`:''}${ks?`<dt>For</dt><dd>${esc(ks)}</dd>`:''}<dt>Type</dt><dd>${CATS[e.cat]||'Other'}</dd>${pr?`<dt>Program</dt><dd>${esc(pr.name)}</dd>`:''}${e.place?`<dt>Where</dt><dd>${esc(e.place)}</dd>`:''}${dr?`<dt>Driving</dt><dd>${esc(dr)}</dd>`:''}${e.notes?`<dt>Notes</dt><dd style="white-space:pre-wrap">${esc(e.notes)}</dd>`:''}<dt>Reminder</dt><dd>${esc(leadFor(e.cat).length?leadFor(e.cat).map(leadTxt).join(' and ')+' before':'None')}${drv(e.pick)&&e.start&&S.pickLead?esc(', and a pick-up alert '+S.pickLead+' min before it ends'):''}</dd></dl>
+  ${bring}
+  ${feed?`<p class="sub">This is in the shared Kids calendar feed, so both phones get it with alerts. Changes show up there within an hour or so.</p>`:`${offs.length?`<p class="sub">The ${offs.length} skipped or no-class date${offs.length>1?'s are':' is'} left out for you (${esc(offs.slice(0,6).join('; '))}${offs.length>6?'; ...':''}). If you skip more dates later, add the series again.</p>`:''}
   <div class="row"><button class="btn pri" data-ics="${esc(e.id)}">Add to iPhone Calendar${rep?' (whole series)':''}</button>${rep?`<button class="btn" data-ics="${esc(e.id)}" data-only="${esc(date)}">Just this date</button>`:''}</div>
-  <p class="sub">Alerts come with it: ${esc(leadFor(e.cat).length?leadFor(e.cat).map(leadTxt).join(' and ')+' before':'none for this type')}${e.start?'':' (8am for all-day dates)'}. Pick your shared family calendar when iPhone asks. <a href="${esc(gcal(e))}" target="_blank" rel="noopener">Use Google Calendar instead</a></p>
+  <p class="sub">Alerts come with it: ${esc(leadFor(e.cat).length?leadFor(e.cat).map(leadTxt).join(' and ')+' before':'none for this type')}${e.start?'':' (8am for all-day dates)'}. Pick your shared family calendar when iPhone asks. <a href="${esc(gcal(base))}" target="_blank" rel="noopener">Use Google Calendar instead</a></p>`}
   ${e.photo&&photos.some(p=>p.id===e.photo)?`<div class="row"><button class="btn" data-pid="${esc(e.photo)}">See the photo it came from</button></div>`:''}
-  ${canEdit?`<div class="row">${rep?`<button class="btn" data-skip="${esc(e.id)}" data-date="${esc(date)}">${skipped?'Restore this date':'Skip this date'}</button>`:''}<button class="btn" data-edit="${esc(e.id)}">Edit</button><button class="btn bad" data-del="${esc(e.id)}">Delete${rep?' whole series':''}</button></div>`:''}
+  ${canEdit&&rep?`<div class="row"><button class="btn" data-one="${esc(e.id)}" data-date="${esc(date)}">Change this date only</button>${ov?`<button class="btn" data-unone="${esc(e.id)}" data-date="${esc(date)}">Undo the change</button>`:''}<button class="btn" data-skip="${esc(e.id)}" data-date="${esc(date)}">${skipped?'Restore this date':'Skip this date'}</button></div>`:''}
+  ${canEdit?`<div class="row"><button class="btn" data-edit="${esc(e.id)}">Edit${rep?' whole series':''}</button><button class="btn bad" data-del="${esc(e.id)}">Delete${rep?' whole series':''}</button></div>`:''}
   <div class="row"><button class="btn" data-act="close">Close</button></div>`);
+}
+// Change one date of a weekly series: a new date, time, place, a note, or a different driver.
+function oneForm(id,date){
+  const e=S.events.find(x=>x.id===id);if(!e)return;const o=(e.ovr||{})[date]||{};
+  const dsel=(n,v,def)=>`<select name="${n}"><option value="">Same as usual${def?' ('+esc(drv(def))+')':''}</option>${S.drivers.map(d=>`<option value="${esc(d.id)}" ${v===d.id?'selected':''}>${esc(d.name)}</option>`).join('')}</select>`;
+  openDlg(`<h2>Change ${esc(fmtShort(date))} only</h2><p class="sub">${esc(e.title)}. The rest of the series stays as it is. Leave a box as it is to keep the usual.</p>
+  <form class="form" data-form="one" data-id="${esc(id)}" data-date="${esc(date)}">
+  <label>Date<input type="date" name="date" value="${esc(o.date||date)}" required></label><span></span>
+  <label>Starts<input type="time" name="start" value="${esc(o.start||e.start)}"></label>
+  <label>Ends<input type="time" name="end" value="${esc(o.end||e.end)}"></label>
+  <label class="full">Where<input name="place" value="${esc(o.place||e.place)}"></label>
+  ${S.drivers.length?`<label>Drops off${dsel('drop',o.drop,e.drop)}</label><label>Picks up${dsel('pick',o.pick,e.pick)}</label>`:''}
+  <label class="full">Note for this date<input name="note" value="${esc(o.note||'')}" placeholder="Makeup class, room 204"></label>
+  <div class="full row"><button class="btn pri">Save this date</button><button type="button" class="btn" data-act="close">Cancel</button></div></form>`);
 }
 
 /* ---------- parsing ---------- */
@@ -348,12 +396,15 @@ document.addEventListener('click',ev=>{
   if(d.go)return go(d.go);
   if(d.k){filter.has(d.k)?filter.delete(d.k):filter.add(d.k);return render()}
   if(d.ev)return detail(d.ev,d.date);
-  if(d.ics){const e=S.events.find(x=>x.id===d.ics);if(e)addToCalendar([{e,only:d.only||''}],slug(e.title));return}
+  if(d.ics){const e=S.events.find(x=>x.id===d.ics);if(e){const o=d.only&&e.ovr&&e.ovr[d.only];addToCalendar([{e:d.only?KPFamily.onDate(e,d.only):e,only:d.only?(o&&o.date)||d.only:''}],slug(e.title))}return}
   if(d.wk!=null){weekStart=d.wk==='0'?mon(todayS()):addD(weekStart,+d.wk);return render()}
   if(d.lw!=null){lunchWeek=d.lw==='0'?mon(todayS()):addD(lunchWeek,+d.lw);return render()}
   if(d.mo!=null){if(d.mo==='0'){monthCur=todayS().slice(0,7);monthSel=todayS()}else{const x=pd(monthCur+'-01');x.setMonth(x.getMonth()+ +d.mo);monthCur=ymd(x).slice(0,7);monthSel=monthCur+'-01'}return render()}
   if(d.md){monthSel=d.md;return render()}
   if(d.skip){const e=S.events.find(x=>x.id===d.skip);e.skip=e.skip||[];const i=e.skip.indexOf(d.date);i<0?e.skip.push(d.date):e.skip.splice(i,1);save();closeDlg();render();return toast(i<0?'Date skipped':'Date restored')}
+  if(d.one)return oneForm(d.one,d.date);
+  if(d.unone){const e=S.events.find(x=>x.id===d.unone);if(e&&e.ovr)delete e.ovr[d.date];save();closeDlg();render();return toast('Back to the usual for '+fmtShort(d.date))}
+  if(d.addbring!=null){const f=b.closest('form'),ta=f&&f.querySelector('[name=bring]');if(ta){const have=KPFamily.parseBring(ta.value);if(!have.some(x=>x.toLowerCase()===d.addbring.toLowerCase()))ta.value=[...have,d.addbring].join('\n');b.remove()}return}
   if(d.edit){const e=S.events.find(x=>x.id===d.edit);openDlg('<h2>Edit event</h2>'+vForm(e));return}
   if(d.del){if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='Tap again to delete';return}S.events=S.events.filter(x=>x.id!==d.del);save();closeDlg();render();return toast('Deleted')}
   if(d.delkid){const only=S.events.filter(e=>e.kids&&e.kids.length===1&&e.kids[0]===d.delkid).length;if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent=only?`Tap again (deletes ${only} of their event${only>1?'s':''})`:'Tap again';return}S.kids=S.kids.filter(k=>k.id!==d.delkid);S.events=S.events.filter(e=>!(e.kids&&e.kids.length===1&&e.kids[0]===d.delkid));S.events.forEach(e=>e.kids=(e.kids||[]).filter(k=>k!==d.delkid));Object.values(S.lunch).forEach(w=>delete w[d.delkid]);filter.delete(d.delkid);save();return render()}
@@ -378,11 +429,23 @@ document.addEventListener('submit',ev=>{
   if(k==='kid'){const n=String(fd.get('name')||'').trim();if(!n)return;S.kids.push({id:uid(),name:n,grade:String(fd.get('grade')||'').trim(),school:'',color:COLORS.find(c=>!S.kids.some(k=>k.color.toLowerCase()===c))||COLORS[S.kids.length%COLORS.length]});save();return render()}
   if(k==='prog'){const n=String(fd.get('name')||'').trim();if(!n)return;S.programs.push({id:uid(),name:n});save();return render()}
   if(k==='fav'){const n=String(fd.get('f')||'').trim();if(n&&!S.fav.includes(n))S.fav.push(n);save();return render()}
+  if(k==='one'){
+    const e=S.events.find(x=>x.id===f.dataset.id),orig=f.dataset.date;if(!e)return closeDlg();
+    const g=n=>String(fd.get(n)||'').trim(),o={};
+    const nd=g('date');if(nd&&nd!==orig)o.date=nd;
+    if(g('start')&&g('start')!==e.start)o.start=g('start');
+    if(g('end')&&g('end')!==e.end)o.end=g('end');
+    const st=o.start||e.start,en=o.end||e.end;if(st&&en&&en<=st){toast('End time is before the start time');return}
+    if(g('place')!==e.place&&g('place'))o.place=g('place');
+    if(g('drop'))o.drop=g('drop');if(g('pick'))o.pick=g('pick');if(g('note'))o.note=g('note').slice(0,200);
+    e.ovr=e.ovr||{};if(Object.keys(o).length)e.ovr[orig]=o;else delete e.ovr[orig];
+    save();closeDlg();render();toast(Object.keys(o).length?'Changed '+fmtShort(orig)+' only':'No change, still the usual');return
+  }
   if(k==='event'){
     const id=f.dataset.id,old=S.events.find(x=>x.id===id);
     const days=fd.getAll('days').map(Number),repeat=fd.get('repeat')==='on';
     const date=String(fd.get('date'));
-    const e={id:id||uid(),title:String(fd.get('title')).trim(),kids:fd.getAll('kids').map(String),program:String(fd.get('program')||''),cat:String(fd.get('cat')),date,endDate:String(fd.get('endDate')||''),start:String(fd.get('start')||''),end:String(fd.get('end')||''),place:String(fd.get('place')||'').trim(),notes:String(fd.get('notes')||'').trim(),rep:null,skip:old?old.skip||[]:[]};
+    const e={id:id||uid(),title:String(fd.get('title')).trim(),kids:fd.getAll('kids').map(String),program:String(fd.get('program')||''),cat:String(fd.get('cat')),date,endDate:String(fd.get('endDate')||''),start:String(fd.get('start')||''),end:String(fd.get('end')||''),place:String(fd.get('place')||'').trim(),notes:String(fd.get('notes')||'').trim(),rep:null,skip:old?old.skip||[]:[],bring:KPFamily.parseBring(fd.get('bring')),got:old?old.got||{}:{},drop:String(fd.get('drop')||''),pick:String(fd.get('pick')||''),ovr:old&&old.ovr?old.ovr:{}};
     if(!e.title){toast('Give the event a name');return}
     if(!repeat&&days.length){toast('Tick "Repeats weekly" to use the days, or untick them');return}
     if(!repeat&&e.endDate&&e.endDate<date){toast('Last day is before the date');return}
@@ -391,6 +454,7 @@ document.addEventListener('submit',ev=>{
       if(e.rep.until&&e.rep.until<date){toast('"Until" is before the start date');return}
       if(e.rep.until&&e.rep.count){toast('Use either "Until" or a number of sessions, not both');return}e.endDate='';let i=0;while(!e.rep.days.includes(pd(e.date).getDay())&&i<7){e.date=addD(e.date,1);i++}}
     if(e.end&&e.start&&e.end<=e.start){toast('End time is before the start time');return}
+    if(!e.rep)delete e.ovr;else if(old&&old.rep&&(old.date!==e.date||old.rep.days.join()!==e.rep.days.join()||(old.rep.interval||1)!==e.rep.interval)){const n=Object.keys(e.ovr).length;if(n){e.ovr={};toast('The days changed, so '+n+' one-date change'+(n>1?'s were':' was')+' cleared')}}
     if(old)Object.assign(old,e);else S.events.push(e);
     save();closeDlg();toast(old?'Saved':'Event added');
     if(!old){weekStart=mon(e.date);go('week');if(f.dataset.voice&&voiceQ.length)showNextVoice()}else render();
@@ -400,6 +464,7 @@ document.addEventListener('change',ev=>{
   const t=ev.target,d=t.dataset;
   if(d.lunch!=null){const wk=S.lunch[lunchWeek]=S.lunch[lunchWeek]||{};const arr=wk[d.lunch]=wk[d.lunch]||['','','','',''];const v=t.value.trim();arr[+d.w]=v;if(v&&!S.fav.includes(v))S.fav.push(v);save();return}
   if(d.kf){const k=kid(t.closest('[data-kid]').dataset.kid);if(d.kf==='name'&&!t.value.trim()){t.value=k.name;return toast('A kid needs a name')}k[d.kf]=t.value.trim();save();if(d.kf!=='school')render();return}
+  if(d.got){const e=S.events.find(x=>x.id===d.got);if(!e)return;e.got=e.got||{};const a=e.got[d.gd]=e.got[d.gd]||[];const i=a.indexOf(t.value);if(t.checked&&i<0)a.push(t.value);if(!t.checked&&i>=0)a.splice(i,1);if(!a.length)delete e.got[d.gd];save();return render()}
   if(d.lead){S.lead[d.lead]=t.value?t.value.split(',').map(Number):[];save();return}
   if(d.ir!=null){importRows[+d.ir].on=t.checked;return render()}
   if(d.it!=null){importRows[+d.it].title=t.value;return}
@@ -421,26 +486,32 @@ const icsTxt=t=>String(t||'').replace(/\\/g,'\\\\').replace(/;/g,'\\;').replace(
 const u8=c=>{const n=c.codePointAt(0);return n<128?1:n<2048?2:n<65536?3:4};
 function fold(l){const out=[];let cur='',len=0;for(const ch of l){const b=u8(ch);if(len+b>75){out.push(cur);cur=' ';len=1}cur+=ch;len+=b}out.push(cur);return out.join('\r\n')}
 function plusHour(t){const m=Math.min(toMin(t)+60,1439);return pad2(Math.floor(m/60))+':'+pad2(m%60)}
-function vevent(e,only){
-  const L=['BEGIN:VEVENT','UID:'+e.id+(only?'-'+only.replace(/-/g,''):'')+'@kids-planner','DTSTAMP:'+new Date().toISOString().replace(/[-:]/g,'').slice(0,15)+'Z','SUMMARY:'+icsTxt(e.title)];
+function vevent(e,only,recurId){
+  const L=['BEGIN:VEVENT','UID:'+e.id+(only&&!recurId?'-'+only.replace(/-/g,''):'')+'@kids-planner','DTSTAMP:'+new Date().toISOString().replace(/[-:]/g,'').slice(0,15)+'Z','SUMMARY:'+icsTxt(e.title)];
   const d0=(only||e.date).replace(/-/g,'');
   if(e.start){L.push('DTSTART;TZID=America/New_York:'+d0+'T'+e.start.replace(':','')+'00','DTEND;TZID=America/New_York:'+d0+'T'+(e.end||plusHour(e.start)).replace(':','')+'00');if(!only&&!(e.rep&&e.rep.days&&e.rep.days.length)&&e.endDate&&e.endDate>e.date)L.push('RRULE:FREQ=DAILY;COUNT='+(Math.round((pd(e.endDate)-pd(e.date))/864e5)+1))}
   else{const last=!only&&e.endDate&&e.endDate>e.date?e.endDate:(only||e.date);L.push('DTSTART;VALUE=DATE:'+d0,'DTEND;VALUE=DATE:'+addD(last,1).replace(/-/g,''))}
-  const rep=!only&&e.rep&&e.rep.days&&e.rep.days.length;
+  const rep=!only&&e.rep&&e.rep.days&&e.rep.days.length,extra=[];
   if(rep){
     let r='RRULE:FREQ=WEEKLY;'+((e.rep.interval||1)>1?'INTERVAL='+e.rep.interval+';':'')+'BYDAY='+e.rep.days.map(d=>['SU','MO','TU','WE','TH','FR','SA'][d]).join(',');
-    let cnt=e.rep.count;if(e.rep.count&&e.rep.until){const all=(()=>{const k=filter;filter=new Set();const x=occ(e.date,e.rep.until).filter(o=>o.e===e);filter=k;return x})();if(all.length<e.rep.count)cnt=0}
+    let cnt=e.rep.count;if(e.rep.count&&e.rep.until){const all=(()=>{const k=filter;filter=new Set();const x=occ(e.date,e.rep.until).filter(o=>o.e.id===e.id);filter=k;return x})();if(all.length<e.rep.count)cnt=0}
     if(cnt)r+=';COUNT='+cnt;else if(e.rep.until)r+=';UNTIL='+(e.start?addD(e.rep.until,1).replace(/-/g,'')+'T045959Z':e.rep.until.replace(/-/g,''));
     L.push(r);
-    const keep=filter;filter=new Set();const offs=occ(e.date,e.rep.until||addD(todayS(),730)).filter(o=>o.e===e&&o.off).map(o=>o.date);filter=keep;
+    const keep=filter;filter=new Set();const mine=occ(e.date,e.rep.until||addD(todayS(),730)).filter(o=>o.e.id===e.id);filter=keep;
+    const offs=mine.filter(o=>o.off).map(o=>o.orig||o.date),real=new Set(mine.map(o=>o.orig||o.date));
     if(offs.length)L.push(e.start?'EXDATE;TZID=America/New_York:'+offs.map(d=>d.replace(/-/g,'')+'T'+e.start.replace(':','')+'00').join(','):'EXDATE;VALUE=DATE:'+offs.map(d=>d.replace(/-/g,'')).join(','));
+    // Dates changed on their own go in as their own events with the series' UID and RECURRENCE-ID.
+    Object.keys(e.ovr||{}).filter(k=>real.has(k)&&!offs.includes(k)).forEach(k=>{const x=KPFamily.onDate(e,k);const o=e.ovr[k];extra.push(...vevent(x,o.date||k,e.start?'RECURRENCE-ID;TZID=America/New_York:'+k.replace(/-/g,'')+'T'+e.start.replace(':','')+'00':'RECURRENCE-ID;VALUE=DATE:'+k.replace(/-/g,'')))});
   }
+  if(recurId)L.push(recurId);
   const kn=(e.kids||[]).map(k=>(kid(k)||{}).name).filter(Boolean).join(', '),pr=prog(e.program);
-  const desc=[kn&&('For: '+kn),pr&&('Program: '+pr.name),e.notes].filter(Boolean).join('\n');
+  const dr=[drv(e.drop)&&'Drops off: '+drv(e.drop),drv(e.pick)&&'Picks up: '+drv(e.pick)].filter(Boolean).join(', ');
+  const desc=[kn&&('For: '+kn),pr&&('Program: '+pr.name),(e.bring||[]).length&&('Bring: '+e.bring.join(', ')),dr,e.notes].filter(Boolean).join('\n');
   if(desc)L.push('DESCRIPTION:'+icsTxt(desc));
   if(e.place)L.push('LOCATION:'+icsTxt(e.place));
   leadFor(e.cat).forEach(m=>{const off=e.start?-m:480-m;L.push('BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:'+icsTxt(e.title),'TRIGGER:'+(off<0?'-':'')+'PT'+Math.abs(off)+'M','END:VALARM')});
-  L.push('END:VEVENT');return L;
+  if(e.start&&drv(e.pick)&&S.pickLead!=null)L.push('BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:'+icsTxt(drv(e.pick)+': pick up '+(kn||'the kids')+' from '+e.title),'TRIGGER;RELATED=END:'+(S.pickLead?'-':'')+'PT'+S.pickLead+'M','END:VALARM');
+  L.push('END:VEVENT');return L.concat(extra);
 }
 function icsFor(list){return ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Kids Planner//EN','CALSCALE:GREGORIAN','METHOD:PUBLISH',...VTZ,...list.flatMap(x=>vevent(x.e,x.only)),'END:VCALENDAR'].map(fold).join('\r\n')+'\r\n'}
 function slug(t){return String(t).toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,40)||'event'}
@@ -634,5 +705,176 @@ document.addEventListener('change',ev=>{
 dlg.addEventListener('close',()=>{if(bigURL){URL.revokeObjectURL(bigURL);bigURL=''}});
 dlg.addEventListener('close',()=>{stopRec()});
 setInterval(()=>{if(tab==='today'&&!dlg.open&&!document.activeElement.matches('input,select,textarea'))render()},60000);
+/* ---------- summaries (B4), drivers (B6) ---------- */
+const FMT={day:fmtDay,short:fmtShort,time:fmtT};
+function digestItems(from,to){const k=filter;filter=new Set();let l;try{l=occ(from,to)}finally{filter=k}
+  return l.filter(o=>!o.off&&(!o.multi||o.first)).map(o=>({date:o.date,title:o.e.title,start:o.e.start,end:o.e.end,kids:(o.e.kids||[]).map(x=>(kid(x)||{}).name).filter(Boolean),place:o.e.place,bring:o.e.bring||[],got:(o.e.got||{})[o.orig||o.date]||[],drop:drv(o.e.drop),pick:drv(o.e.pick),changed:!!o.e.changed,note:o.e.changed&&o.e.ovr&&o.e.ovr[o.orig]?o.e.ovr[o.orig].note||'':'',cat:o.e.cat,needsDriver:S.drivers.length>0&&needsDriver(o.e)}))}
+function lunchFor(d){const w=(pd(d).getDay()+6)%7;if(w>4)return [];const L=S.lunch[mon(d)]||{};return S.kids.map(k=>L[k.id]&&L[k.id][w]?k.name+': '+L[k.id][w]:'').filter(Boolean)}
+const digestWeek=()=>{const t=todayS(),wd=pd(t).getDay();return wd===0||wd===6?mon(addD(t,7-((wd+6)%7))):mon(t)};
+function morningText(d){return KPFamily.morning(digestItems(d,addD(d,8)),d,FMT,lunchFor(d))}
+function weekText(ws){return KPFamily.week(digestItems(ws,addD(ws,6)),ws,FMT)}
+function showDigest(kind){
+  const txt=kind==='week'?weekText(digestWeek()):morningText(todayS());
+  openDlg(`<h2>${kind==='week'?'Week ahead':'Today\'s summary'}</h2><pre class="digest">${esc(txt)}</pre><div class="row">${navigator.share?'<button class="btn pri" data-act="dshare">Send it</button>':''}<button class="btn" data-act="dcopy">Copy</button><button class="btn" data-act="close">Close</button></div>${syncFeed()&&(S.digest.morning||S.digest.sunday)?`<p class="sub">This also arrives as an alert from the shared Kids calendar${S.digest.morning?' every morning at '+fmtT(S.digest.morning):''}${S.digest.sunday?(S.digest.morning?' and':'')+' on Sundays at '+fmtT(S.digest.sunday):''}.</p>`:''}`);
+  dlgb.dataset.digest=txt;
+}
+function drivingToday(list,t){
+  const today=list.filter(o=>o.date===t&&!o.off&&needsDriver(o.e));if(!S.drivers.length||!today.length)return '';
+  const rows=today.map(o=>{const e=o.e,ks=(e.kids||[]).map(x=>(kid(x)||{}).name).filter(Boolean).join(' and ');const a=drv(e.drop),b=drv(e.pick);
+    return `<button class="item" data-ev="${esc(e.id)}" data-date="${esc(o.orig||o.date)}"><span class="t">${fmtT(e.start)}</span><span class="bar"><i style="background:${esc(kidColor((e.kids||[])[0]))}"></i></span><span><span class="ti">${esc(e.title)}${ks?' · '+esc(ks):''}</span><span class="me">${a?`<span>To: ${esc(a)}</span>`:'<span class="tag clash">No one dropping off</span>'}${b?`<span>Back: ${esc(b)}, leave ${fmtT(KPFamily.pickupAt(e.start,e.end,S.pickLead))}</span>`:'<span class="tag clash">No one picking up</span>'}</span></span></button>`}).join('');
+  return `<div class="sect"><h2>Driving today</h2><div class="list">${rows}</div></div>`;
+}
+function vDigestBtns(){return `<div class="row digestbtns"><button class="btn" data-act="dtoday">Today's summary</button><button class="btn" data-act="dweek">Week ahead</button></div>`}
+function vDrivers(){
+  if(!canEdit)return S.drivers.length?`<div class="sect"><h2>Drivers</h2><p class="sub">${esc(S.drivers.map(d=>d.name).join(', '))}</p></div>`:'';
+  return `<div class="sect" id="drivers"><h2>Drivers</h2><p class="sub">Who takes the kids places: you, your wife, a grandparent or a carpool. Pick them on each event, or for one date only.</p>
+  ${S.drivers.map(d=>`<div class="row" data-drv="${esc(d.id)}"><input data-drvname value="${esc(d.name)}" aria-label="Driver name" style="flex:1;min-width:160px"><button class="btn sm bad" data-deldrv="${esc(d.id)}">Remove</button></div>`).join('')}
+  <form class="row" data-form="drv"><input name="name" aria-label="Driver name" placeholder="Name, like Dad or Smith carpool" required style="flex:1;min-width:180px"><button class="btn pri">Add driver</button></form>
+  <label style="margin-top:10px">Pick-up alert<select data-picklead>${[0,5,10,15,20,30,45,60].map(m=>`<option value="${m}" ${S.pickLead===m?'selected':''}>${m?m+' min before it ends':'When it ends'}</option>`).join('')}</select></label></div>`;
+}
+function vSummaries(){
+  if(!canEdit)return '';
+  const opt=(v,list)=>list.map(([x,l])=>`<option value="${x}" ${v===x?'selected':''}>${l}</option>`).join('');
+  return `<div class="sect"><h2>Morning summary and Sunday digest</h2><p class="sub">A short note of the day (classes, what to bring, who drives, lunch) and on Sundays a look at the week ahead. Both phones get them as alerts from the shared Kids calendar (turn on sharing below). You can also open them on the Today tab and send them by text.</p>
+  <div class="form"><label>Every morning at<select data-digest="morning">${opt(S.digest.morning,[['','Off'],['06:00','6am'],['06:30','6:30am'],['07:00','7am'],['07:30','7:30am'],['08:00','8am']])}</select></label>
+  <label>Sundays at<select data-digest="sunday">${opt(S.digest.sunday,[['','Off'],['09:00','9am'],['17:00','5pm'],['18:00','6pm'],['19:00','7pm'],['20:00','8pm']])}</select></label></div></div>`;
+}
+
+/* ---------- calendar feed (B4) ---------- */
+function summaryVevents(){
+  const t=todayS(),items=digestItems(t,addD(t,22)),L=[],stamp='DTSTAMP:'+new Date().toISOString().replace(/[-:]/g,'').slice(0,15)+'Z';
+  const ev=(uid,d,tm,title,text)=>{const end=toMin(tm)+15;L.push('BEGIN:VEVENT','UID:'+uid+'@kids-planner',stamp,'SUMMARY:'+icsTxt(title),'DTSTART;TZID=America/New_York:'+d.replace(/-/g,'')+'T'+tm.replace(':','')+'00','DTEND;TZID=America/New_York:'+d.replace(/-/g,'')+'T'+pad2(Math.floor(end/60))+pad2(end%60)+'00','DESCRIPTION:'+icsTxt(text),'TRANSP:TRANSPARENT','BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:'+icsTxt(title),'TRIGGER:PT0M','END:VALARM','END:VEVENT')};
+  for(let i=0;i<14;i++){const d=addD(t,i);
+    if(S.digest.morning){const day=items.filter(x=>x.date===d);if(day.length){const head=day.slice(0,3).map(x=>x.title+(x.start?' '+fmtT(x.start):'')).join(', ')+(day.length>3?' +'+(day.length-3):'');ev('am-'+d,d,S.digest.morning,'Kids today: '+head,morningText(d))}}
+    if(S.digest.sunday&&pd(d).getDay()===0){const ws=addD(d,1);ev('wk-'+d,d,S.digest.sunday,'Kids this week',KPFamily.week(items.filter(x=>x.date>=ws&&x.date<=addD(ws,6)),ws,FMT))}
+  }
+  return L;
+}
+function feedICS(){
+  const since=addD(todayS(),-30),evs=S.events.filter(e=>e.rep&&e.rep.days&&e.rep.days.length?(!e.rep.until||e.rep.until>=since):((e.endDate||e.date)>=since));
+  const k=filter;filter=new Set();let body;try{body=evs.flatMap(e=>vevent(e,''))}finally{filter=k}
+  return ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Kids Planner//EN','CALSCALE:GREGORIAN','METHOD:PUBLISH','X-WR-CALNAME:Kids','X-WR-TIMEZONE:America/New_York','REFRESH-INTERVAL;VALUE=DURATION:PT1H','X-PUBLISHED-TTL:PT1H',...VTZ,...body,...summaryVevents(),'END:VCALENDAR'].map(fold).join('\r\n')+'\r\n';
+}
+
+/* ---------- sharing between phones (B1) ---------- */
+const SYK='kidsplanner-sync';
+let SY=null,syncBusy=false,syncErr='',syncAt=0,pushTimer=null,lastPull=0;
+try{SY=JSON.parse(localStorage.getItem(SYK)||'null')}catch(e){SY=null}
+if(SY&&!(SY.gist&&SY.key))SY=null;
+if(SY&&SY.role==='view')canEdit=false;
+const GH=KPSync.client();
+function sySave(){try{SY?localStorage.setItem(SYK,JSON.stringify(SY)):localStorage.removeItem(SYK)}catch(e){}}
+function syncFeed(){return SY&&SY.owner?KPSync.feedURL(SY.owner,SY.gist):''}
+function applyRemote(obj){const n=norm(obj);S=n;try{localStorage.setItem('kidsplanner',JSON.stringify(S))}catch(e){}if(!dlg.open||!canEdit)safeRender()}
+async function syncPull(force){
+  if(!SY||syncBusy)return;if(!force&&Date.now()-lastPull<60000)return;
+  if(canEdit&&(dirty||pushTimer))return;
+  syncBusy=true;lastPull=Date.now();
+  try{
+    const r=await GH.pull(SY.gist,SY.role==='edit'?SY.token:'');
+    if(r.owner&&r.owner!==SY.owner){SY.owner=r.owner;sySave()}
+    if((r.env.rev||0)>(SY.rev||0)||(!canEdit&&(r.env.rev||0)!==(SY.rev||0))){const obj=await KPSync.open(r.env,SY.key);if(!canEdit||!(dirty||pushTimer||SY.pending)){SY.rev=r.env.rev||0;sySave();applyRemote(obj)}}
+    else if(canEdit&&(!r.hasFeed||Date.now()-Date.parse(r.env.at||0)>20*3600e3))schedulePush(0);
+    syncErr='';syncAt=Date.now();
+  }catch(e){syncErr=KPSync.why(e)}
+  syncBusy=false;if(tab==='family'&&!dlg.open)safeRender();
+}
+function schedulePush(ms){if(!SY||SY.role!=='edit')return;if(!SY.pending){SY.pending=true;sySave()}clearTimeout(pushTimer);pushTimer=setTimeout(syncPush,ms==null?2500:ms)}
+async function syncPush(){
+  pushTimer=null;if(!SY||SY.role!=='edit')return;
+  if(syncBusy){return schedulePush(3000)}
+  syncBusy=true;
+  try{
+    const r=await GH.pull(SY.gist,SY.token);
+    if((r.env.rev||0)>(SY.rev||0)){
+      // Another editing phone saved first: keep its planner, lay this phone's events on top by id, and keep a copy of this phone's version.
+      const obj=norm(await KPSync.open(r.env,SY.key));try{localStorage.setItem('kidsplanner-conflict-'+Date.now(),JSON.stringify(S))}catch(e){}
+      const byId=new Map(obj.events.map(e=>[e.id,e]));S.events.forEach(e=>byId.set(e.id,e));obj.events=[...byId.values()];
+      S=norm(obj);SY.rev=r.env.rev;toast('Merged with changes from your other phone. Check your last change.');safeRender();
+    }
+    S.rev=(SY.rev||0)+1;
+    const env=await KPSync.seal(S,SY.key,S.rev);
+    const p=await GH.push(SY.token,SY.gist,env,feedICS());
+    SY.rev=S.rev;SY.pending=false;if(p.owner)SY.owner=p.owner;sySave();try{localStorage.setItem('kidsplanner',JSON.stringify(S))}catch(e){}
+    syncErr='';syncAt=Date.now();
+  }catch(e){syncErr=KPSync.why(e);if(e&&e.message==='offline'||e&&e.message==='rate-limit')schedulePush(5*60e3)}
+  syncBusy=false;if(tab==='family'&&!dlg.open)safeRender();
+}
+async function syncStart(token){
+  token=String(token||'').trim();
+  if(!KPSync.looksLikeToken(token))return toast('That does not look like a GitHub token. It starts with ghp_ or github_pat_.');
+  syncBusy=true;render();
+  try{
+    const key=KPSync.newKey();S.rev=1;
+    const env=await KPSync.seal(S,key,1);
+    const c=await GH.create(token,env,'');
+    SY={gist:c.gist,key,token,role:'edit',owner:c.owner||'',rev:1};sySave();
+    syncBusy=false;await syncPush();
+    syncErr='';toast('Sharing is on');
+  }catch(e){syncErr=KPSync.why(e);toast(syncErr)}
+  syncBusy=false;render();
+}
+async function syncJoin(code,token){
+  const j=KPSync.parseJoin(code);if(!j)return toast('That is not a join code. It starts with KP1.');
+  token=String(token||'').trim();if(token&&!KPSync.looksLikeToken(token))return toast('That does not look like a GitHub token.');
+  syncBusy=true;render();
+  try{
+    const r=await GH.pull(j.gist,token);const obj=await KPSync.open(r.env,j.key);
+    syncBusy=false;
+    if(S.events.length&&!confirm('Replace the '+S.events.length+' events on this phone with the shared planner ('+(obj.events||[]).length+' events)?')){render();return}
+    SY={gist:j.gist,key:j.key,token:token||'',role:token?'edit':'view',owner:r.owner||'',rev:r.env.rev||0};sySave();
+    canEdit=SY.role==='edit';applyRemote(obj);syncAt=Date.now();syncErr='';toast(canEdit?'Joined. You can edit too.':'Joined. This phone shows the family planner.');
+  }catch(e){syncErr=KPSync.why(e);toast(syncErr)}
+  syncBusy=false;render();
+}
+function vSync(){
+  const ago=syncAt?Math.max(0,Math.round((Date.now()-syncAt)/60000)):null;
+  const status=`${syncBusy?'<p class="sub">Syncing…</p>':''}${syncErr?`<div class="note warn">${esc(syncErr)}</div>`:''}${SY&&ago!=null&&!syncErr?`<p class="sub">Last synced ${ago<1?'just now':ago+' min ago'}.</p>`:''}`;
+  const feed=syncFeed();
+  const feedHTML=feed?`<h3 style="margin-top:14px">Kids calendar on this phone</h3><p class="sub">Subscribe once on each phone. Every class, exam and date shows up in the Calendar app with alerts, plus the morning summary and Sunday digest, and it updates itself (about every hour). If you added events to iPhone Calendar before, delete those copies so nothing shows twice.</p><div class="row"><a class="btn pri" href="${esc(KPSync.webcal(feed))}">Subscribe in Calendar</a></div><p class="sub">When iPhone shows the subscription, turn <b>Remove Alerts</b> off (Calendar, Calendars, the "i" next to Kids), or no alerts will ring. Summaries are made two weeks ahead each time the planner changes or is opened, so open Kids Planner at least once a week.</p><p class="sub">Anyone with the calendar link can read the schedule, so don't post it publicly. The planner itself is encrypted.</p>`:'';
+  if(!SY){
+    if(!canEdit)return '';
+    return `<div class="sect" id="sync"><h2>Share with your wife's phone</h2>${status}<p class="sub">Your planner is copied to a private GitHub gist, locked with a key only your phones have. Her phone shows it (view only) and stays up to date, and both phones can subscribe to the Kids calendar for alerts.</p>
+    <ol class="sub steps"><li>On GitHub, open <a href="https://github.com/settings/tokens/new?scopes=gist&description=Kids%20Planner" target="_blank" rel="noopener">New token (classic)</a>. Only "gist" is ticked. Set Expiration to "No expiration" (or a date you'll remember), then Generate token and copy it.</li><li>Paste it here and tap Turn on sharing.</li><li>Send her the join code that appears. On her phone, open Kids Planner from the home screen, go to Family, and paste it under "Join a shared planner".</li></ol>
+    <form class="row" data-form="syncon"><input name="t" type="password" autocomplete="off" aria-label="GitHub token" placeholder="ghp_..." style="flex:1;min-width:200px"><button class="btn pri" ${syncBusy?'disabled':''}>Turn on sharing</button></form>
+    <details style="margin-top:14px"><summary>Join a shared planner</summary><p class="sub">Paste the join code from the other phone. This phone then shows that planner. Add your GitHub token too only if this phone should also edit.</p><form class="form" data-form="syncjoin"><label class="full">Join code<input name="c" autocomplete="off" placeholder="KP1...."></label><label class="full">GitHub token (only to edit)<input name="t" type="password" autocomplete="off" placeholder="Leave empty to view only"></label><div class="full row"><button class="btn pri" ${syncBusy?'disabled':''}>Join</button></div></form></details></div>`;
+  }
+  const code=KPSync.joinCode(SY.gist,SY.key);
+  return `<div class="sect" id="sync"><h2>${SY.role==='edit'?'Sharing is on':'Shared planner'}</h2>${status}
+  <p class="sub">${SY.role==='edit'?'Changes you make are sent to the other phones a few seconds later.':'This phone shows the family planner and updates when you open it. Changes are made on the other phone.'}</p>
+  <div class="row"><button class="btn" data-act="syncnow">Sync now</button></div>
+  ${SY.role==='edit'?`<h3 style="margin-top:14px">Join code for another phone</h3><p class="sub">Send it only to family: it opens the planner. On her phone: Kids Planner from the home screen, Family, "Join a shared planner".</p><div class="code">${esc(code)}</div><div class="row">${navigator.share?'<button class="btn" data-act="syncshare">Send it</button>':''}<button class="btn" data-act="synccopy">Copy</button></div>`:''}
+  ${feedHTML}
+  <div class="row" style="margin-top:14px"><button class="btn bad" data-act="syncoff">Stop sharing on this phone</button></div></div>`;
+}
+function copyText(t){try{navigator.clipboard.writeText(t).then(()=>toast('Copied'),()=>toast('Could not copy'))}catch(e){toast('Could not copy')}}
+function shareText(t){try{navigator.share({text:t}).catch(()=>{})}catch(e){copyText(t)}}
+document.addEventListener('click',ev=>{
+  const b=ev.target.closest('button');if(!b)return;const a=b.dataset.act,d=b.dataset;
+  if(d.deldrv){if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='Tap again';return}S.drivers=S.drivers.filter(x=>x.id!==d.deldrv);S.events.forEach(e=>{if(e.drop===d.deldrv)e.drop='';if(e.pick===d.deldrv)e.pick='';Object.values(e.ovr||{}).forEach(o=>{if(o.drop===d.deldrv)delete o.drop;if(o.pick===d.deldrv)delete o.pick})});save();return render()}
+  if(a==='dtoday')return showDigest('today');
+  if(a==='dweek')return showDigest('week');
+  if(a==='dshare')return shareText(dlgb.dataset.digest||'');
+  if(a==='dcopy')return copyText(dlgb.dataset.digest||'');
+  if(a==='syncnow'){lastPull=0;return SY&&SY.role==='edit'&&!dirty?syncPull(true).then(()=>schedulePush(0)):syncPull(true)}
+  if(a==='synccopy'&&SY)return copyText(KPSync.joinCode(SY.gist,SY.key));
+  if(a==='syncshare'&&SY)return shareText('Kids Planner join code: '+KPSync.joinCode(SY.gist,SY.key));
+  if(a==='syncoff'){if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent=SY&&SY.role==='edit'?'Tap again (other phones stop updating)':'Tap again';return}SY=null;sySave();canEdit=true;syncErr='';toast('Sharing is off on this phone');return render()}
+});
+document.addEventListener('submit',ev=>{const f=ev.target,k=f.dataset.form;if(!['drv','syncon','syncjoin'].includes(k))return;const fd=new FormData(f);
+  if(k==='drv'){const n=String(fd.get('name')||'').trim().slice(0,40);if(!n)return;S.drivers.push({id:uid(),name:n});save();return render()}
+  if(k==='syncon')return syncStart(fd.get('t'));
+  if(k==='syncjoin')return syncJoin(fd.get('c'),fd.get('t'));
+});
+document.addEventListener('change',ev=>{const t=ev.target,d=t.dataset;
+  if(d.drvname!=null){const x=S.drivers.find(y=>y.id===t.closest('[data-drv]').dataset.drv);if(!x)return;if(!t.value.trim()){t.value=x.name;return}x.name=t.value.trim().slice(0,40);save();return}
+  if(d.picklead!=null){S.pickLead=+t.value;save();return}
+  if(d.digest){S.digest[d.digest]=t.value;save();return}
+});
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState!=='visible')return;if(SY&&SY.role==='edit'&&SY.pending&&!pushTimer)schedulePush(0);else syncPull()});
+// Refresh the "what to bring" ideas as the event name or type changes.
+let bsugT;document.addEventListener('input',ev=>{const t=ev.target,f=t.closest&&t.closest('form[data-form=event]');if(!f||!['title','cat','bring'].includes(t.name))return;clearTimeout(bsugT);bsugT=setTimeout(()=>{const box=f.querySelector('[data-bsug]');if(box)box.outerHTML=bringChips({title:f.elements.title.value,cat:f.elements.cat.value,bring:KPFamily.parseBring(f.elements.bring.value)})},250)});
+document.addEventListener('change',ev=>{const t=ev.target;if(t.name==='cat'&&t.closest('form[data-form=event]'))t.dispatchEvent(new Event('input',{bubbles:true}))});
+setInterval(()=>{if(document.visibilityState==='visible')syncPull()},5*60e3);
 boot();
 }

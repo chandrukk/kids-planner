@@ -2,7 +2,7 @@
 
 A private family planner for the kids' classes, exams, school dates and weekly lunches. One parent keeps it up to date on their iPhone, and events go into a shared iPhone Calendar with alerts so the whole family sees them.
 
-**Your data stays on your device.** Everything is saved in the browser's storage on the phone, and nothing personal is stored in this repository. The one exception is photo reading: when you read a photo, that photo is sent to Google Gemini with your own API key.
+**Your data stays on your device unless you turn on sharing.** Everything is saved in the browser's storage on the phone, and nothing personal is stored in this repository. Photo reading sends that photo to Google Gemini with your own API key. Sharing keeps an encrypted copy (AES-GCM, key only on your phones) in a private GitHub gist; the Kids calendar feed in that gist is not encrypted, because the Calendar app has to read it, so only give its link to family.
 
 ## What it does
 
@@ -15,7 +15,12 @@ A private family planner for the kids' classes, exams, school dates and weekly l
 | Import | Paste a newsletter such as RSM's "Important Dates" email, or load a school .ics file. Grade tags like "Gr 4-9" suggest the right kid, and you review everything before it is saved |
 | Photos | Take or pick a photo of a school calendar or a flyer (RSM, Scholars...), say which kid it's for, and Google Gemini reads every date. School holidays and early dismissals go to every kid. You check and fix each date, remove any you don't want, then save them all. Each photo stays in a tagged photo library on the phone (School calendar, RSM flyer...) so you can look at it again later |
 | Lunch | A weekday lunch grid per kid, favourite lunches, copy last week |
-| Family | Kids, programs, reminder lead times, Gemini key for photo reading, "Add everything to iPhone Calendar", backup and restore |
+| One date only | Tap a class in a weekly series, then **Change this date only** to move that one session to another day, time or place, add a note, or swap the driver. The rest of the series stays the same, and **Undo the change** puts it back |
+| What to bring | Each event has a "What to bring" list (calculator for CML, cleats for soccer, permission slips), with ideas based on the event's name. Tick things off per date; what's left shows as "Bring 2" on the event and in the summaries |
+| Drivers | Add drivers in Family (Dad, Mom, a carpool), then say who drops off and who picks up for each event or a single date. Today shows "Driving today" with when to leave for pick-up, and the calendar gets a pick-up alert before the class ends |
+| Summaries | Today has **Today's summary** and **Week ahead**: classes, what to bring, who drives and lunch, ready to read or send by text. With sharing on, both phones also get them as 7am and Sunday-evening alerts from the Kids calendar (times are set in Family) |
+| Sharing | Family, then **Share with your wife's phone**: the planner is encrypted on the phone and kept in a private GitHub gist with your own token. The other phone joins with a code and shows the planner (view only), updating when it's opened. Both phones can subscribe to the **Kids calendar feed**, which updates itself with every event, alert and summary |
+| Family | Kids, programs, drivers, reminder lead times, Gemini key for photo reading, "Add everything to iPhone Calendar", backup and restore |
 
 "No class" and break dates in a program automatically skip that program's weekly sessions, both in the app and in the calendar file it creates.
 
@@ -30,6 +35,15 @@ Open the GitHub Pages link: https://chandrukk.github.io/kids-planner/
 ## Photo reading setup
 
 Get a free Gemini API key at https://aistudio.google.com/apikey (or reuse the one from the price estimator), then paste it in Family, then **Photo reading**. The key is kept on the phone only and is not in backup files. Photos are stored on the phone (IndexedDB) and are not in backup files either.
+
+## Sharing setup
+
+1. On GitHub: Settings, Developer settings, Personal access tokens, **Tokens (classic)**, Generate new token, tick only **gist**. (The Family tab has a link that opens this page with "gist" already ticked.)
+2. In Kids Planner on your phone: Family, **Share with your wife's phone**, paste the token, **Turn on sharing**.
+3. Send the join code to the other phone. There, open Kids Planner **from the home screen** (home screen apps keep their own storage, separate from Safari), go to Family, **Join a shared planner**, and paste the code.
+4. On each phone, tap **Subscribe in Calendar** for the Kids calendar. When iPhone shows the new calendar, turn **Remove Alerts** off so the alerts ring. If you added events to iPhone Calendar before, delete those copies.
+
+The token stays on your phone and is not in backup files or the join code.
 
 ## Run locally
 
@@ -46,6 +60,8 @@ Then open http://localhost:8000.
 ```
 node tests/voice-parse.test.js
 node tests/photo-read.test.js
+node tests/family.test.js
+node tests/sync.test.js
 ```
 
 ## Files
@@ -53,6 +69,8 @@ node tests/photo-read.test.js
 - `index.html`: page shell
 - `voice-parse.js`: reads a spoken sentence into draft events (kid, date, times, weekly days, until or number of sessions)
 - `photo-read.js`: builds the Gemini request for a photo and turns its answer into draft events (dates, times, weekly classes, whole-school dates)
+- `family.js`: one-date changes to a series, what-to-bring lists and ideas, pick-up times, and the morning and week summaries
+- `sync.js`: encryption and the GitHub gist calls for sharing between phones
 - `app.js`: data model, recurrence and skip rules, views, newsletter and .ics import, iPhone Calendar (.ics) export, backup
 - `styles.css`: phone-first layout, light and dark mode
 - `sw.js`, `manifest.webmanifest`, `icons/`: installable app and offline support

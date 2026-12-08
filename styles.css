@@ -135,3 +135,18 @@ select{max-width:100%;text-overflow:ellipsis}
 .pbig{border:1px solid var(--line);border-radius:10px;overflow:auto;max-height:60vh;background:var(--soft)}
 .pbig img{display:block;width:100%;height:auto;cursor:zoom-in}
 .pbig.zoom img{width:auto;max-width:none;cursor:zoom-out}
+
+/* one-date changes, what to bring, drivers, summaries, sharing */
+.tag.chg{background:light-dark(#fff1d6,#3a2c10);color:light-dark(#8a5a00,#ffcf6b)}
+.tag.bring{background:light-dark(#e7f6ee,#16301f);color:var(--ok)}
+.tag.drv{background:var(--soft);color:var(--ink);font-weight:500}
+.note.chgnote{background:light-dark(#fff1d6,#3a2c10);color:light-dark(#8a5a00,#ffcf6b);border-color:transparent}
+.bsug{gap:6px;margin-top:6px}
+.bsug .chip,.form .chip{border:1.5px solid var(--line);background:var(--bg);color:var(--ink);border-radius:999px;padding:5px 11px;font:600 13.5px Inter,sans-serif;cursor:pointer;min-height:34px}
+.bringbox{margin-top:4px}
+.blist{display:flex;flex-direction:column;gap:8px;margin-top:6px}
+.blist .ck{flex-direction:row;align-items:center;gap:10px;font-weight:500}
+pre.digest{white-space:pre-wrap;font:15px/1.5 Inter,sans-serif;background:var(--soft);border-radius:10px;padding:12px 14px;margin:0 0 14px;max-height:55vh;overflow:auto}
+.code{font:14px ui-monospace,Menlo,monospace;background:var(--soft);border-radius:10px;padding:10px 12px;word-break:break-all;margin:8px 0;user-select:all;-webkit-user-select:all}
+ol.steps{padding-left:20px;margin:8px 0 12px;display:flex;flex-direction:column;gap:6px}
+details summary{cursor:pointer;font-weight:600}
