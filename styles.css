@@ -158,3 +158,5 @@ details summary{cursor:pointer;font-weight:600}
 .gitem.got b{text-decoration:line-through;color:var(--mute)}
 details.panel summary{cursor:pointer;min-height:32px;display:flex;align-items:center}
 details.panel .spread{border-top:1px solid var(--line);padding-top:10px}
+.bsug .chip[data-idea]{min-height:44px}
+details.panel summary{min-height:44px}

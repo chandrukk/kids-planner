@@ -34,13 +34,15 @@ eq(/Tortillas/.test(txt), false, 'ticked items left out of the text');
 eq(/- Cucumber/.test(txt) && /Also check: Mystery box/.test(txt), true, 'text lists the rest');
 eq(L.grocery({}, ['a'], {}).count, 0, 'empty week');
 
-// Fill only empty days, favorites first, no repeats for a kid in a week.
-const f = L.fill({ a: ['Pizza', '', '', '', ''] }, ['a', 'b'], ['Lemon rice', 'Poha'], 7);
-eq(f.filled, 9, '4 for a, 5 for b');
+// Fill only empty days: one lunch per day for every kid, favorites first, no repeats in the week, holidays skipped.
+const f = L.fill({ a: ['Pizza', '', '', '', ''] }, ['a', 'b'], ['Lemon rice', 'Poha'], 7, [4]);
+eq(f.filled, 7, 'b Mon + both kids Tue-Thu');
 eq(f.week.a[0], 'Pizza', 'keeps what is there');
-['a', 'b'].forEach((k) => { eq(new Set(f.week[k].map(L.key)).size, 5, 'no repeats for ' + k); });
-eq(f.week.a.slice(1, 3).sort(), ['Lemon rice', 'Poha'], 'favorites used first');
-eq(L.fill(f.week, ['a', 'b'], [], 1).filled, 0, 'nothing to fill');
+eq([f.week.a[4], f.week.b[4]], ['', ''], 'holiday left empty');
+[1, 2, 3].forEach((w) => eq(f.week.a[w], f.week.b[w], 'same lunch for both kids on day ' + w));
+eq(new Set(f.week.b.slice(0, 4).map(L.key)).size, 4, 'no repeats in the week');
+eq([f.week.b[0], f.week.a[1]].sort(), ['Lemon rice', 'Poha'], 'favorites used first');
+eq(L.fill(f.week, ['a', 'b'], [], 1, [4]).filled, 0, 'nothing to fill');
 eq(L.fill({}, ['a'], [], 3).week, L.fill({}, ['a'], [], 3).week, 'same seed, same pick');
 
 // Gemini's answer for unknown lunches.

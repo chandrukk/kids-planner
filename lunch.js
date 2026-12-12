@@ -138,24 +138,24 @@
     return lines.join('\n');
   }
 
-  // Fills only empty weekdays. Picks favorites first, then ideas, never the same lunch twice in a week for a kid
-  // (unless there aren't enough choices). seed makes the pick repeatable.
-  function fill(week, kidIds, favs, seed) {
+  // Fills only empty weekdays, one lunch per day shared by every kid with an empty box that day (one thing to cook).
+  // Favorites first, then ideas, no lunch twice in the week (unless there aren't enough). skip: weekday numbers 0-4
+  // to leave empty, like school holidays. seed makes the pick repeatable.
+  function fill(week, kidIds, favs, seed, skip) {
     const out = JSON.parse(JSON.stringify(week || {}));
     const pool = [...new Set([...(favs || []).filter((f) => String(f).trim()), ...ALL_IDEAS])];
     let s = (seed >>> 0) || 1; const rnd = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
     const order = pool.map((p, i) => [p, i < (favs || []).length ? rnd() : 1 + rnd()]).sort((a, b) => a[1] - b[1]).map((x) => x[0]);
+    kidIds.forEach((k) => { out[k] = [0, 1, 2, 3, 4].map((i) => (out[k] && typeof out[k][i] === 'string' ? out[k][i] : '')); });
+    const used = new Set(kidIds.flatMap((k) => out[k].filter(Boolean).map(key)));
     let filled = 0, at = 0;
-    for (const k of kidIds) {
-      const days = out[k] = [0, 1, 2, 3, 4].map((i) => (out[k] && typeof out[k][i] === 'string' ? out[k][i] : ''));
-      const used = new Set(days.filter(Boolean).map(key));
-      for (let w = 0; w < 5; w++) {
-        if (days[w].trim()) continue;
-        let pick = '';
-        for (let t = 0; t < order.length; t++) { const c = order[(at + t) % order.length]; if (!used.has(key(c))) { pick = c; at = (at + t + 1) % order.length; break; } }
-        if (!pick) { pick = order[at % order.length]; at++; }
-        days[w] = pick; used.add(key(pick)); filled++;
-      }
+    for (let w = 0; w < 5; w++) {
+      if (skip && skip.includes(w)) continue;
+      const empty = kidIds.filter((k) => !out[k][w].trim()); if (!empty.length) continue;
+      let pick = '';
+      for (let t = 0; t < order.length; t++) { const c = order[(at + t) % order.length]; if (!used.has(key(c))) { pick = c; at = (at + t + 1) % order.length; break; } }
+      if (!pick) { pick = order[at % order.length]; at++; }
+      used.add(key(pick)); empty.forEach((k) => { out[k][w] = pick; filled++; });
     }
     return { week: out, filled };
   }
