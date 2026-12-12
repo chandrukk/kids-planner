@@ -1,6 +1,6 @@
-/* Photo import: reads a photo of a school calendar or a flyer with Google Gemini and turns it into draft events.
-   prompt(ctx) and SCHEMA build the request; toRows(json, ctx) checks and maps Gemini's answer into review rows;
-   read(blob, ctx) does the network call. The pure parts run in node for tests (tests/photo-read.test.js). */
+/* Gemini reading: turns a photo of a school calendar or flyer, a calendar PDF, or pasted email text into draft events.
+   prompt(ctx) and SCHEMA build the request (ctx.kind is 'photo', 'pdf' or 'text'); toRows(json, ctx) checks and maps
+   Gemini's answer into review rows; read(blob, ...) and readText(text, ...) do the network call. The pure parts run in node for tests (tests/photo-read.test.js). */
 (function (root) {
   const CAT_KEYS = ['class', 'exam', 'sport', 'school', 'meeting', 'appt', 'deadline', 'break', 'other'];
   const DAY_NAMES = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
@@ -34,6 +34,7 @@
             category: { type: 'STRING', enum: CAT_KEYS },
             weekly_days: { type: 'ARRAY', items: { type: 'STRING', enum: DAY_NAMES }, description: 'Only for a class that repeats every week' },
             repeat_until: { type: 'STRING', description: 'Last date of a weekly class, YYYY-MM-DD, else empty' },
+            grades: { type: 'STRING', description: 'Only when the item is for some grades, like "4-9" or "K-2", else empty' },
             whole_school: { type: 'BOOLEAN', description: 'True for school holidays, closings, breaks, early dismissals and other dates that apply to every student' },
             notes: { type: 'STRING' }
           },
@@ -44,12 +45,17 @@
     required: ['events']
   };
 
+  const WHAT = { photo: 'photos of US school calendars and kids\' activity flyers', pdf: 'PDF school calendars from US school districts', text: 'emails and newsletters from kids\' schools, coaches and classes' };
+  const THING = { photo: 'photo', pdf: 'PDF', text: 'text' };
   function prompt(ctx) {
+    const kind = WHAT[ctx.kind] ? ctx.kind : 'photo';
     return [
-      'You read photos of US school calendars and kids\' activity flyers (for example RSM math school or Scholars) for a family planner app.',
+      'You read ' + WHAT[kind] + ' (for example RSM math school, Scholars, Edison Public Schools) for a family planner app.',
       'Today is ' + ctx.today + '. The family is in Edison, New Jersey (Eastern time).',
-      ctx.tag ? 'The parent labelled this photo "' + ctx.tag + '".' : '',
-      'List every dated item you can read in the photo as an event. Do not skip any, and do not invent any.',
+      ctx.tag ? 'The parent labelled this ' + THING[kind] + ' "' + ctx.tag + '".' : '',
+      kind === 'text' ? 'The text was pasted from an email, so ignore greetings, signatures, links, unsubscribe lines and old quoted replies. Only list items with a date you can tell from the text (a weekday alone like "this Friday" counts only when the email\'s date makes it clear).' : '',
+      kind === 'pdf' ? 'A district calendar often has a month grid plus a key or legend. Read the legend (colors, symbols, letters) and list each marked date. Skip marking-period and staff-only days unless students are affected (no school or early dismissal).' : '',
+      'List every dated item you can read in the ' + THING[kind] + ' as an event. Do not skip any, and do not invent any.',
       'Rules:',
       '- Dates as YYYY-MM-DD. When the year is not printed, use the school year that fits today (September to June), so a January date seen in December is next year.',
       '- A break or closing over several days is ONE event with date and end_date.',
@@ -59,13 +65,29 @@
       '- A class that meets every week (like "Wednesdays 5-7pm, Jan 7 to Mar 18") is ONE event: date = first session, weekly_days, repeat_until.',
       '- Times in 24-hour HH:MM. Leave times empty for all-day dates.',
       '- whole_school = true for anything that applies to all students (holidays, closings, early dismissals, first and last day of school).',
-      '- Keep titles short and in plain words, like "Thanksgiving break" or "CML contest round 2". Put grade ranges such as "Gr 4-9" in notes.'
+      '- When an item is only for some grades (like "Gr 4-9"), put the range in grades, like "4-9".',
+      '- Keep titles short and in plain words, like "Thanksgiving break" or "CML contest round 2". Put other useful details (place, what to bring, cost) in notes.'
     ].filter(Boolean).join('\n');
   }
 
   function body(base64, mime, ctx) {
     return {
       contents: [{ role: 'user', parts: [{ inline_data: { mime_type: mime || 'image/jpeg', data: base64 } }, { text: prompt(ctx) }] }],
+      generationConfig: { temperature: 0, responseMimeType: 'application/json', responseSchema: SCHEMA }
+    };
+  }
+  const MAX_TEXT = 40000;
+  // Pasted email text: trims quoted replies and long runs of blank lines so it stays small.
+  function cleanText(t) {
+    let s = String(t || '').replace(/\r\n?/g, '\n');
+    const cut = s.search(/\n\s*(?:On .{5,120} wrote:|-{2,}\s*Original Message\s*-{2,}|From: .+\nSent: )/i);
+    if (cut > 200) s = s.slice(0, cut);
+    s = s.split('\n').filter((l) => !/^\s*>/.test(l)).join('\n').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
+    return s.length > MAX_TEXT ? s.slice(0, MAX_TEXT) : s;
+  }
+  function bodyText(text, ctx) {
+    return {
+      contents: [{ role: 'user', parts: [{ text: prompt(Object.assign({}, ctx, { kind: 'text' })) + '\n\nThe email, between the lines of dashes:\n-----\n' + cleanText(text) + '\n-----' }] }],
       generationConfig: { temperature: 0, responseMimeType: 'application/json', responseSchema: SCHEMA }
     };
   }
@@ -77,7 +99,7 @@
     if (typeof o === 'string') { const s = o.replace(/^\s*```(?:json)?/i, '').replace(/```\s*$/, ''); try { o = JSON.parse(s); } catch (e) { o = null; } }
     const list = o && Array.isArray(o.events) ? o.events : Array.isArray(o) ? o : [];
     const all = (ctx.kids || []).map((k) => k.id), picked = ctx.pickedKids && ctx.pickedKids.length ? ctx.pickedKids : all;
-    const rows = []; let past = 0, bad = 0;
+    const rows = []; let past = 0, bad = 0, other = 0;
     for (const x of list) {
       if (!x || typeof x !== 'object') { bad++; continue; }
       const date = okDate(x.date); const title = String(x.title || '').trim().replace(/\s+/g, ' ');
@@ -94,13 +116,17 @@
       const last = rep ? rep.until || '9999-12-31' : endDate || date;
       if (last < ctx.today) { past++; continue; }
       const whole = x.whole_school === true || (ctx.schoolCal && (cat === 'break' || /dismissal|closed|no school|first day|last day/i.test(title)));
-      const kids = whole ? all.slice() : picked.slice();
-      const r = { title, date: first, endDate, start, end, cat, rep, kids, whole: !!whole, notes: String(x.notes || '').trim(), program: ctx.program || '' };
+      let kids = whole ? all.slice() : picked.slice();
+      // Grade-only items go to the kids in those grades; when none of them are, the item is left out and counted.
+      const gr = String(x.grades || '').trim();
+      if (!whole && gr && ctx.gradeKids) { const g = ctx.gradeKids(gr); if (Array.isArray(g)) { const inPick = g.filter((k) => picked.includes(k)); if (!inPick.length) { other++; continue; } kids = inPick; } }
+      const notes = [gr && !whole ? 'Grades ' + gr : '', String(x.notes || '').trim()].filter(Boolean).join('. ');
+      const r = { title, date: first, endDate, start, end, cat, rep, kids, whole: !!whole, notes, program: ctx.program || '' };
       r.dup = ctx.dupKey ? !!ctx.dupKey(r.date, r.title) : false;
       rows.push(r);
     }
     rows.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : (a.start || '') < (b.start || '') ? -1 : 1));
-    return { rows, past, bad, source: o && typeof o.source === 'string' ? o.source : '' };
+    return { rows, past, bad, other, source: o && typeof o.source === 'string' ? o.source : '' };
   }
 
   // Shrinks a photo so text stays readable but upload and storage stay small. Browser only.
@@ -124,13 +150,18 @@
     if (!res.ok) { const err = new Error((j && j.error && j.error.message) || 'HTTP ' + res.status); err.status = res.status; throw err; }
     const parts = j && j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts;
     const text = parts ? parts.map((p) => p.text || '').join('') : '';
-    if (!text) { const why = j && j.promptFeedback && j.promptFeedback.blockReason; throw new Error(why ? 'Gemini would not read this photo (' + why + ')' : 'Gemini sent back an empty answer'); }
+    if (!text) { const why = j && j.promptFeedback && j.promptFeedback.blockReason; throw new Error(why ? 'Gemini would not read it (' + why + ')' : 'Gemini sent back an empty answer'); }
     return text;
   }
 
-  // Sends the photo to Gemini; returns raw JSON text. Remembers which model worked.
+  // Sends a photo or PDF to Gemini; returns raw JSON text.
   async function read(blob, key, ctx, store) {
-    const payload = body(await toB64(blob), blob.type, ctx);
+    return ask(body(await toB64(blob), blob.type, ctx), key, store, ctx && ctx.kind);
+  }
+  // Sends pasted email text to Gemini; returns raw JSON text.
+  function readText(text, key, ctx, store) { return ask(bodyText(text, ctx), key, store, 'text'); }
+  // Any request to Gemini. Remembers which model worked.
+  async function ask(payload, key, store, kind) {
     let saved = ''; try { saved = store && store.getItem('kidsplanner-gemini-model') || ''; } catch (e) { }
     const order = saved ? [saved, ...MODELS.filter((m) => m !== saved)] : MODELS;
     let last;
@@ -138,17 +169,17 @@
       try { const t = await call(m, key, payload); try { store && store.setItem('kidsplanner-gemini-model', m); } catch (e) { } return t; }
       catch (e) { last = e; if (e.status !== 404 && !(e.status === 400 && /model/i.test(e.message))) break; }
     }
-    throw friendly(last);
+    throw friendly(last, kind);
   }
-  function friendly(e) {
+  function friendly(e, kind) {
     const s = e && e.status, m = (e && e.message) || '';
     if (s === 400 && /api key/i.test(m) || s === 401 || s === 403) return new Error('Google did not accept the Gemini key. Check it on the Family tab.');
     if (s === 429) return new Error('Gemini says the free limit is used up for now. Try again in a minute, or tomorrow.');
     if (!s && /fetch|network|load/i.test(m)) return new Error('Could not reach Gemini. Check your connection and try again.');
-    return new Error('Gemini could not read the photo: ' + m);
+    return new Error('Gemini could not read the ' + (THING[kind] || 'photo') + ': ' + m);
   }
   const looksLikeKey = (s) => /^AIza[0-9A-Za-z_-]{30,}$/.test(String(s || '').trim());
 
-  const api = { SCHEMA, MODELS, prompt, body, toRows, shrink, read, looksLikeKey, okTime, okDate };
+  const api = { SCHEMA, MODELS, MAX_TEXT, prompt, body, bodyText, cleanText, readText, ask, toRows, shrink, read, looksLikeKey, okTime, okDate };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.KPPhoto = api;
 })(typeof self !== 'undefined' ? self : this);
