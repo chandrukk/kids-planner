@@ -704,7 +704,7 @@ async function readAI(src,info,getText){
   }catch(e){photoErr=e.message||String(e)}
   photoBusy='';
   // Email text: when Gemini fails or finds nothing, fall back to the simple line reader.
-  if(src==='text'&&(!ok||photoInfo.empty)){const rows=parsePaste(info.text||'');if(rows.length){importRows=rows;photoInfo=null;photoErr=(ok?'Gemini found no dates in the email':'Gemini couldn\'t read it ('+photoErr+')')+', so here are the lines that start with a date.'}}
+  if(src==='text'&&(!ok||photoInfo.empty)){const rows=parsePaste(info.text||'');if(rows.length){importRows=rows;photoInfo=null;photoErr=(ok?'Gemini found no dates in the email':'Gemini couldn\'t read it')+', so here are the lines that start with a date.'}}
   render();
   const pv=document.getElementById(importRows.length&&src==='text'?'irev':'preview');if(pv)pv.scrollIntoView({behavior:'smooth',block:'start'});
 }
