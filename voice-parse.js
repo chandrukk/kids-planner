@@ -49,13 +49,37 @@
     return s.replace(/\s+/g, ' ');
   }
 
+  // Names as they sound, so dictation spellings still match: "Boo Boo", "Booboo", "Bubu" and "Bobo" all give "bubu".
+  function soundKey(w) {
+    let s = String(w || '').toLowerCase().replace(/[^a-z]/g, '');
+    s = s.replace(/ph/g, 'f').replace(/ck|q|c(?=[aou]|$)/g, 'k').replace(/c/g, 's').replace(/z/g, 's').replace(/x/g, 'ks')
+      .replace(/(?:oo|ou|ow|o|u)+/g, 'u').replace(/(?:ee|ea|ie|ey|y|i|e)+/g, 'i').replace(/h$/g, '').replace(/([a-z])\1+/g, '$1');
+    return s;
+  }
+  const namesOf = (k) => [k.name, ...(Array.isArray(k.aliases) ? k.aliases : String(k.aliases || '').split(','))].map((x) => String(x || '').toLowerCase().trim()).filter(Boolean);
+  // When no name matched as written, look for 1 to 3 words that sound like a kid's name or nickname.
+  function soundKids(st, kids) {
+    const keys = [];
+    kids.forEach((k) => namesOf(k).forEach((n) => { const key = soundKey(n); if (key.length >= 2) keys.push([key, k.id]); }));
+    const words = st.s.split(/\s+/), found = [];
+    for (let len = 3; len >= 1; len--) {
+      for (let i = 0; i + len <= words.length; i++) {
+        const chunk = words.slice(i, i + len); if (chunk.some((w) => !/[a-z]/.test(w) || w === '|')) continue;
+        const key = soundKey(chunk.join('')); const hit = keys.find(([k]) => k === key);
+        if (hit && key.length >= 2) { if (!found.includes(hit[1])) found.push(hit[1]); for (let j = i; j < i + len; j++) words[j] = '|'; }
+      }
+    }
+    st.s = words.join(' ');
+    return found;
+  }
+
   function kidMatchers(kids) {
     const out = [];
     kids.forEach((k) => {
-      const name = String(k.name || '').toLowerCase().trim();
+      const all = namesOf(k); const name = all[0];
       if (!name) return;
       const words = name.split(/[\s-]+/).filter(Boolean);
-      const pats = [words.map(reEsc).join('[\\s-]*')];
+      const pats = [words.map(reEsc).join('[\\s-]*'), ...all.slice(1).map((n) => n.split(/[\s-]+/).map(reEsc).join('[\\s-]*'))];
       // "Boo Boo" can also be heard as "Boo"; only when no other kid starts the same way.
       if (words.length > 1 && words[0].length >= 3 && !kids.some((o) => o !== k && String(o.name || '').toLowerCase().startsWith(words[0]))) pats.push(reEsc(words[0]));
       out.push({ id: k.id, re: new RegExp("\\b(?:" + pats.join('|') + ")(?:'s|s')?\\b", 'g') });
@@ -78,18 +102,20 @@
     const st = { s: normalize(raw) };
     const out = { heard: raw.trim(), kids: [], title: '', cat: '', program: '', date: '', start: '', end: '', rep: null, place: '' };
     const today = ctx.today;
-    let base = '', fixedDate = '', days = [], recurring = false, interval = 1, until = '', count = 0;
+    let base = '', fixedDate = '', days = [], recurring = false, interval = 1, until = '', count = 0, months = 0;
 
     // Kids
     if (/\b(both|all) (?:of )?(?:the )?(?:kids|children|of them)\b|\bboth\b|\beveryone\b|\bthe kids\b/.test(st.s)) { out.kids = ctx.kids.map((k) => k.id); cut(st, /\b(?:both|all) (?:of )?(?:the )?(?:kids|children|of them)\b|\bboth\b|\beveryone\b|\bthe kids\b/g, () => true); }
     kidMatchers(ctx.kids).forEach((m) => { if (m.re.test(st.s)) { if (!out.kids.includes(m.id)) out.kids.push(m.id); } m.re.lastIndex = 0; cut(st, m.re, () => true); });
+    if (!out.kids.length) soundKids(st, ctx.kids).forEach((id) => out.kids.push(id));
     cut(st, /\b(first|second|older|elder|younger|big|little) (kid|child|one|son|daughter)\b/g, (m, w) => { const i = /first|older|elder|big/.test(w) ? 0 : 1; const k = ctx.kids[i]; if (k && !out.kids.includes(k.id)) out.kids.push(k.id); return true; });
 
     // Programs (like RSM): match the full name or its first word
     for (const p of ctx.programs || []) {
       const n = String(p.name || '').toLowerCase().trim(); if (!n) continue;
       const first = n.split(/\s+/)[0];
-      const re = new RegExp('\\b(' + reEsc(n) + (first.length >= 3 && first !== n ? '|' + reEsc(first) : '') + ')\\b');
+      const fw = first.replace(/[^a-z0-9]+$/, '').replace(/s$/, '');
+      const re = new RegExp('\\b(' + reEsc(n) + (fw.length >= 3 && first !== n ? '|' + reEsc(fw) + 's?' : '') + ')\\b');
       const m = st.s.match(re);
       if (m) { out.program = p.id; break; }
     }
@@ -100,6 +126,12 @@
     cut(st, /\bevery other week\b|\bevery other\b|\bevery (?:\d|second) weeks?\b|\bbiweekly\b|\bfortnightly\b/g, () => true);
     if (/\b(every|each|weekly|every week|once a week|twice a week)\b/.test(st.s)) recurring = true;
     cut(st, /\b(?:once|twice) a week\b|\bevery week\b|\bweekly\b|\bevery\b|\beach\b/g, () => true);
+    // "for the next one year", "for a year", "for 6 months": the series ends then
+    cut(st, /\b(?:for )?(?:the )?(?:next |coming )?(a|an|\d{1,2}) (years?|months?)\b/g, (m, n, u) => { const k = /^an?$/.test(n) ? 1 : +n; if (!k) return false; months = /^y/.test(u) ? k * 12 : k; recurring = true; return true; });
+    cut(st, /\b(?:for )?(?:the )?(?:whole|rest of the|full) (?:school )?year\b/g, () => { const t = pd(today); until = (t.getMonth() >= 6 ? t.getFullYear() + 1 : t.getFullYear()) + '-06-30'; recurring = true; return true; });
+    // Talk that isn't part of the event: "could you add it", "it's kind of"
+    cut(st, /\b(?:could|can|would|will) you\b[^|]*/g, () => true);
+    cut(st, /\b(?:it'?s |it is )?(?:kind of|sort of)\b|\b(?:a )?recurring(?: things?| events?| class)?\b|\brepeating\b|\bthings?\b|\bupdates?\b/g, () => true);
     // "for 10 weeks", "10 sessions"
     cut(st, /\b(?:for )?(?:the next )?(\d{1,3}) (weeks|sessions|classes|lessons|times)\b/g, (m, n) => { count = +n; recurring = true; return true; });
 
@@ -188,6 +220,7 @@
       days.forEach((d) => { const x = nextDow(from, d, false); if (!first || x < first) first = x; });
       out.date = first;
       // "until December 1" said after that date means next year's.
+      if (months && !until && !count) { const d = pd(first); const e = new Date(d.getFullYear(), d.getMonth() + months, d.getDate() - 1); until = ymd(e); }
       if (until && until < first) { const y = addD(until, 0).slice(0, 4); const nx = (+y + 1) + until.slice(4); until = nx >= first ? nx : ''; }
       out.rep = { days: days.slice().sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7)), until: count ? '' : until, count, interval };
     } else if (fixedDate) out.date = fixedDate;
@@ -203,7 +236,7 @@
     title = title.replace(/^(and|or|my|our|his|her|their)\s+/, '').trim();
     const prog = (ctx.programs || []).find((p) => p.id === out.program);
     if (!title && prog) title = prog.name;
-    else if (prog && title && !title.includes(prog.name.toLowerCase().split(/\s+/)[0])) title = prog.name.split(/\s+/)[0] + ' ' + title;
+    else if (prog && title && !title.includes(prog.name.toLowerCase().split(/\s+/)[0].replace(/[^a-z0-9]+$/, '').replace(/s$/, ''))) title = prog.name.split(/\s+/)[0] + ' ' + title;
     if (!title) title = 'class';
     // Keep short all-caps names like RSM in capitals
     title = title.split(' ').map((w, i) => { const pn = prog && prog.name.split(/\s+/).find((x) => x.toLowerCase() === w); if (pn) return pn; if (/^(rsm|cml|amc|moems|ymca|pta|pto|stem|ela|sat|psat)$/.test(w)) return w.toUpperCase(); return i === 0 ? w.charAt(0).toUpperCase() + w.slice(1) : w; }).join(' ');
@@ -242,7 +275,7 @@
     return res;
   }
 
-  const api = { parse, normalize };
+  const api = { soundKey, parse, normalize };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.KPVoice = api;
 })(typeof self !== 'undefined' ? self : this);

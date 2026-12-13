@@ -12,6 +12,15 @@ check('Boo Boo has swimming Saturday 10 to 12', { start: '10:00', end: '12:00' }
 check('Pooh has art Sunday 11 to 1', { start: '11:00', end: '13:00' });
 check('Pooh has chess Saturday 9 to 10', { start: '09:00', end: '10:00' });
 check('Boo Boo has swim every Saturday until November 1', { date: '2026-12-05', rep: { days: [6], until: '2027-11-01', count: 0, interval: 1 } });
+// Names as dictation spells them, and nicknames
+check('Bubu has piano Monday 5pm', { kids: ['a'], title: 'Piano' });
+check('booboo has chess Friday 4 to 5', { kids: ['a'], title: 'Chess' });
+check('Poo has soccer Saturday 9 to 10', { kids: ['b'], title: 'Soccer' });
+check('Put the book in the bag Monday 5pm', { kids: [] });
+{ const r = V.parse('Bubba has art Monday 5pm', Object.assign({}, ctx, { kids: [{ id: 'a', name: 'Boo Boo', aliases: ['Bubba'] }, { id: 'b', name: 'Pooh' }] }))[0]; assert.deepStrictEqual([r.kids, r.title], [['a'], 'Art']); n++; }
+{ const r = V.parse("Boo-boo has a art class tomorrow from 11 to 130 it's kind of recurring things every Sunday for the next one year could you do the update updates", Object.assign({}, ctx, { kids: [{ id: 'a', name: 'Buboo' }, { id: 'b', name: 'Saibaby' }], programs: [{ id: 'p', name: 'Arts - in person' }] }))[0];
+  assert.deepStrictEqual([r.kids, r.title, r.program, r.date, r.start, r.end, r.rep.days, r.rep.until], [['a'], 'Art class', 'p', '2026-12-06', '11:00', '13:30', [0], '2027-12-05']); n++; }
+check('Pooh has piano every Monday 5 to 6 for the next 6 months', { kids: ['b'], title: 'Piano', rep: { days: [1], until: '2027-06-06', count: 0, interval: 1 } });
 check('Boo has a class today 6:30 2 8:30', { kids: ['a'], start: '18:30', end: '20:30' });
 check('Boo Boo has RSM every Wednesday from 5 to 7', { title: 'RSM', program: 'p', date: '2026-12-09', start: '17:00', end: '19:00', rep: { days: [3], until: '', count: 0, interval: 1 } });
 check('Pooh has piano every Tuesday and Thursday at 4:30 for an hour', { kids: ['b'], title: 'Piano', start: '16:30', end: '17:30', rep: { days: [2, 4], until: '', count: 0, interval: 1 } });

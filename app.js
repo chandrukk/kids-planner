@@ -1,5 +1,6 @@
 {
 const TZ='America/New_York';
+const APP_VERSION='2026-12-13 (v9)';
 const CATS={class:'Class',exam:'Exam or contest',sport:'Sport',school:'School',meeting:'Meeting or event',appt:'Appointment',deadline:'Deadline',break:'No class or break',other:'Other'};
 const LEAD_DEF={class:[60],exam:[1440,60],sport:[60],school:[1440],meeting:[1440],appt:[1440,60],deadline:[2880],break:[],other:[60]};
 const COLORS=['#e4572e','#2e86ab','#3bb273','#8e44ad','#f2a541','#d81159'];
@@ -62,14 +63,37 @@ function norm(x){
   const L={};Object.entries(o.lunch).forEach(([w,v])=>{if(/^\d{4}-\d{2}-\d{2}$/.test(w)&&v&&typeof v==='object'){L[w]={};Object.entries(v).forEach(([k,a])=>{if(Array.isArray(a))L[w][k]=[0,1,2,3,4].map(i=>typeof a[i]==='string'?a[i]:'')})}});o.lunch=L;
   const LD={};Object.entries(o.lead).forEach(([c,a])=>{if(own(CATS,c)&&Array.isArray(a))LD[c]=a.map(Number).filter(n=>Number.isFinite(n)&&n>0&&n<=43200)});o.lead=LD;
   o.kids=o.kids.filter(k=>k&&typeof k==='object'&&k.id).map(k=>Object.assign({},k,{id:String(k.id),name:String(k.name??'Kid'),grade:String(k.grade??''),school:String(k.school??''),color:/^#[0-9a-f]{6}$/i.test(k.color||'')?k.color:'#888888'}));
+  o.kids.forEach(k=>{k.aliases=Array.isArray(k.aliases)?k.aliases.map(x=>String(x||'').trim().slice(0,40)).filter(Boolean).slice(0,8):[]});
   return o;
 }
 function boot(){
   loadLocal();
   photosLoad();
   if(SY&&SY.role==='edit'&&SY.pending)schedulePush(0);else if(SY)syncPull(true);
-  if('serviceWorker' in navigator){try{navigator.serviceWorker.register('sw.js').catch(()=>{})}catch(e){}}
+  if('serviceWorker' in navigator){try{navigator.serviceWorker.register('sw.js').then(r=>{try{r.update()}catch(e){}}).catch(()=>{})}catch(e){}}
+  checkUpdate();
 }
+// iPhone keeps a home-screen app paused in the background, so it can run an old copy for days.
+// Each time the app comes to the front it asks the site for the latest version and reloads when it's newer
+// (only when nothing is open or being typed, and at most once a minute so it can never loop).
+let updBusy=false;
+async function checkUpdate(){
+  if(updBusy||!navigator.onLine)return;updBusy=true;
+  try{
+    const r=await fetch('version.json?t='+Date.now(),{cache:'no-store'});if(!r.ok)return;
+    const v=(await r.json()).v;if(!v||v===APP_VERSION)return;
+    let last=0;try{last=+sessionStorage.getItem('kidsplanner-reloaded')||0}catch(e){}
+    if(Date.now()-last<60e3){showUpdBar(v);return}
+    const busy=dlg.open||document.activeElement&&document.activeElement.matches('input,textarea,select')||dirty;
+    if(busy){showUpdBar(v);return}
+    reloadNow();
+  }catch(e){}finally{updBusy=false}
+}
+function reloadNow(){try{sessionStorage.setItem('kidsplanner-reloaded',String(Date.now()))}catch(e){}flushNow();
+  const go=()=>location.reload();
+  try{navigator.serviceWorker.getRegistration().then(r=>r&&r.update()).catch(()=>{}).finally(()=>setTimeout(go,300))}catch(e){go()}}
+function showUpdBar(v){if(document.getElementById('updbar'))return;const b=document.createElement('button');b.id='updbar';b.className='updbar';b.textContent='A new version of Kids Planner is ready. Tap to update.';b.onclick=reloadNow;document.body.appendChild(b)}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')checkUpdate()});
 function loadLocal(){let r=null;try{r=localStorage.getItem('kidsplanner')}catch(e){}
   if(r){try{S=norm(JSON.parse(r))}catch(e){try{localStorage.setItem('kidsplanner-damaged-'+Date.now(),r)}catch(x){}S=norm({});loadErr='Your saved planner could not be read, so it was set aside on this phone. Restore a backup file from the Family tab.'}}
   loaded=true;safeRender()}
@@ -275,7 +299,7 @@ function vFamily(){
   const ro=!canEdit;
   let h=`<div class="sect"><h2>Kids</h2>`;
   if(ro)h+=S.kids.map(k=>`<div class="row"><span class="dot" style="background:${esc(k.color)}"></span><b>${esc(k.name)}</b><span class="sub">Grade ${esc(k.grade||'?')} ${esc(k.school||'')}</span></div>`).join('');
-  else{h+=S.kids.map(k=>`<div class="kidrow" data-kid="${esc(k.id)}"><label>Color<input type="color" data-kf="color" value="${esc(k.color)}"></label><label>Name<input data-kf="name" value="${esc(k.name)}"></label><label>Grade<input data-kf="grade" value="${esc(k.grade||'')}" placeholder="4 or K"></label><label class="sch">School<input data-kf="school" value="${esc(k.school||'')}" placeholder="School name"></label><button class="btn sm bad del" data-delkid="${esc(k.id)}">Remove</button></div>`).join('');
+  else{h+=S.kids.map(k=>`<div class="kidrow" data-kid="${esc(k.id)}"><label>Color<input type="color" data-kf="color" value="${esc(k.color)}"></label><label>Name<input data-kf="name" value="${esc(k.name)}"></label><label>Grade<input data-kf="grade" value="${esc(k.grade||'')}" placeholder="4 or K"></label><label class="sch">School<input data-kf="school" value="${esc(k.school||'')}" placeholder="School name"></label><label class="sch">Also called (for voice)<input data-kf="aliases" value="${esc((k.aliases||[]).join(', '))}" placeholder="Nicknames, or how your phone spells the name"></label><button class="btn sm bad del" data-delkid="${esc(k.id)}">Remove</button></div>`).join('');
   h+=`<form class="row" data-form="kid"><input name="name" aria-label="Kid's name" placeholder="Kid's name" required style="flex:2;min-width:160px"><input name="grade" aria-label="Grade" placeholder="Grade" style="flex:1;min-width:80px"><button class="btn pri">Add kid</button></form>`}
   h+=`</div><div class="sect"><h2>Programs</h2><p class="sub">Group a provider's classes and exams, like RSM, soccer or piano. Its "No class" dates skip its weekly sessions.</p>`;
   const nowS=todayS(),list=occ(nowS,addD(nowS,90));
@@ -287,6 +311,7 @@ function vFamily(){
   <div class="sect"><h2>iPhone Calendar</h2><p class="sub">Adds every upcoming event and series, with alerts and without the no-class dates. Make a shared calendar called "Kids" in the Calendar app, share it with your wife, and pick it when iPhone asks. Adding twice makes duplicates, so delete the old copies first if you add everything again.</p><div class="row"><button class="btn pri" data-act="icsall">Add everything to iPhone Calendar</button></div></div>
   ${vKey()}
   <div class="sect"><h2>Backup</h2><p class="sub">Your planner is saved on this phone only. Photos are not in the backup file. Save a backup file now and then (to Files or iCloud Drive), and use it to move to a new phone. Restoring replaces what is here now, so it asks first.</p><div class="row"><button class="btn" data-act="export">Save backup file</button><label class="btn" style="flex-direction:row">Restore from file<input type="file" id="restore" accept=".json,application/json" hidden></label></div></div>`}
+  h+=`<p class="sub" style="margin-top:20px">App version ${APP_VERSION}</p>`;
   return h;
 }
 
@@ -427,6 +452,7 @@ document.addEventListener('click',ev=>{
   if(d.delprog){const used=S.events.filter(e=>e.program===d.delprog).length;if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent=used?`Tap again (${used} event${used>1?'s stay':' stays'}, but no-class dates stop skipping)`:'Tap again';return}S.programs=S.programs.filter(p=>p.id!==d.delprog);S.events.forEach(e=>{if(e.program===d.delprog)e.program=''});save();return render()}
   if(d.delfav!=null){S.fav.splice(+d.delfav,1);save();return render()}
   if(d.ifor!=null){impFor=d.ifor;return render()}
+  if(d.vwho!=null){const f=document.querySelector('#dlgbody form[data-form=event]');const c=f&&f.querySelector(`input[name=kids][value="${CSS.escape(d.vwho)}"]`);if(c){c.checked=!c.checked;voiceMiss(f);const e=f.querySelector('.ferr');if(e)e.hidden=true}return}
   if(d.idea!=null){if(!S.fav.includes(d.idea))S.fav.push(d.idea);save();render();return toast('Added to favorites')}
   if(d.litems!=null)return itemsForm(d.litems);
   const a=d.act;
@@ -475,7 +501,8 @@ document.addEventListener('submit',ev=>{
 // Shows a problem right above the Save button (and as a toast), so it can't be missed on a phone.
 function formErr(f,msg){const b=f.querySelector('.ferr');if(b){b.textContent=msg;b.hidden=false;b.scrollIntoView({block:'nearest'})}toast(msg)}
 // The voice check note says what's still missing, and goes away once it's filled in.
-function voiceMiss(f){const n=document.getElementById('vmiss');if(!n||!f||!f.dataset.voice)return;const m=[];if(S.kids.length&&!f.querySelector('input[name=kids]:checked'))m.push('which kid');if(!f.querySelector('[name=start]').value)m.push('the time');n.textContent=m.length?"I didn't catch "+m.join(' or ')+'. Fill it in below.':'';n.hidden=!m.length}
+function voiceMiss(f){const n=document.getElementById('vmiss');if(!n||!f||!f.dataset.voice)return;const m=[];if(S.kids.length&&!f.querySelector('input[name=kids]:checked'))m.push('which kid');if(!f.querySelector('[name=start]').value)m.push('the time');n.textContent=m.length?"I didn't catch "+m.join(' or ')+'. Fill it in below.':'';n.hidden=!m.length;
+  document.querySelectorAll('[data-vwho]').forEach(b=>{const c=f.querySelector(`input[name=kids][value="${CSS.escape(b.dataset.vwho)}"]`);b.setAttribute('aria-pressed',c&&c.checked?'true':'false')})}
 document.addEventListener('change',ev=>{const f=ev.target.closest&&ev.target.closest('form[data-form=event]');if(!f)return;voiceMiss(f);const b=f.querySelector('.ferr');if(b)b.hidden=true});
 function saveEventForm(f,fd){
   {
@@ -505,7 +532,7 @@ function saveEventForm(f,fd){
 document.addEventListener('change',ev=>{
   const t=ev.target,d=t.dataset;
   if(d.lunch!=null){const wk=S.lunch[lunchWeek]=S.lunch[lunchWeek]||{};const arr=wk[d.lunch]=wk[d.lunch]||['','','','',''];const v=t.value.trim();arr[+d.w]=v;if(v&&!S.fav.includes(v))S.fav.push(v);save();const g=document.getElementById('groc');if(g)g.outerHTML=vGrocery();return}
-  if(d.kf){const k=kid(t.closest('[data-kid]').dataset.kid);if(d.kf==='name'&&!t.value.trim()){t.value=k.name;return toast('A kid needs a name')}k[d.kf]=t.value.trim();save();if(d.kf!=='school')render();return}
+  if(d.kf){const k=kid(t.closest('[data-kid]').dataset.kid);if(d.kf==='name'&&!t.value.trim()){t.value=k.name;return toast('A kid needs a name')}if(d.kf==='aliases'){k.aliases=t.value.split(',').map(x=>x.trim()).filter(Boolean).slice(0,8);save();return}k[d.kf]=t.value.trim();save();if(d.kf!=='school')render();return}
   if(d.got){const e=S.events.find(x=>x.id===d.got);if(!e)return;e.got=e.got||{};const a=e.got[d.gd]=e.got[d.gd]||[];const i=a.indexOf(t.value);if(t.checked&&i<0)a.push(t.value);if(!t.checked&&i>=0)a.splice(i,1);if(!a.length)delete e.got[d.gd];save();return render()}
   if(d.lead){S.lead[d.lead]=t.value?t.value.split(',').map(Number):[];save();return}
   if(d.ir!=null){importRows[+d.ir].on=t.checked;return render()}
@@ -608,7 +635,7 @@ function showNextVoice(){
   const i=voiceTotal-voiceQ.length;
   const pre={title:r.title,kids:r.kids,program:r.program,cat:r.cat,date:r.date,endDate:'',start:r.start,end:r.end,place:'',notes:'',rep:r.rep,more:voiceQ.length>0};
   const miss=r.missing.map(m=>m==='kid'?'which kid':'the time').join(' or ');
-  openDlg(`<h2>Check and save${voiceTotal>1?` <span class="sub">(${i} of ${voiceTotal})</span>`:''}</h2><p class="sub heard">Heard: "${esc(r.heard)}"</p><div class="note warn" id="vmiss"${miss?'':' hidden'}>${miss?`I didn't catch ${miss}. Fill it in below.`:''}</div>${r.rep?`<p class="sub">Weekly on ${esc(r.rep.days.map(d=>WD[d]).join(' and '))}, starting ${esc(fmtShort(r.date))}.</p>`:''}${vForm(null,pre)}`);
+  openDlg(`<h2>Check and save${voiceTotal>1?` <span class="sub">(${i} of ${voiceTotal})</span>`:''}</h2><p class="sub heard">Heard: "${esc(r.heard)}"</p><div class="note warn" id="vmiss"${miss?'':' hidden'}>${miss?`I didn't catch ${miss}. Fill it in below.`:''}</div>${r.missing.includes('kid')&&S.kids.length>1?`<div class="vwho" id="vwho"><div class="lbl">Who is it for? Tap one</div><div class="row">${S.kids.map(k=>`<button type="button" class="chip pick" data-vwho="${esc(k.id)}" aria-pressed="false"><span class="dot" style="background:${esc(k.color)}"></span>${esc(k.name)}</button>`).join('')}</div><p class="sub">Tip: if your phone spells a name differently, add that spelling under Family, "Also called".</p></div>`:''}${r.rep?`<p class="sub">Weekly on ${esc(r.rep.days.map(d=>WD[d]).join(' and '))}, starting ${esc(fmtShort(r.date))}.</p>`:''}${vForm(null,pre)}`);
 }
 /* ---------- photo import and photo library ---------- */
 // Photos live on this phone only, in IndexedDB: 'meta' holds the tag, date and a small thumbnail, 'full' holds the readable photo.
