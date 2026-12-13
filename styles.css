@@ -160,3 +160,7 @@ details.panel summary{cursor:pointer;min-height:32px;display:flex;align-items:ce
 details.panel .spread{border-top:1px solid var(--line);padding-top:10px}
 .bsug .chip[data-idea]{min-height:44px}
 details.panel summary{min-height:44px}
+.vwho{display:flex;flex-direction:column;gap:6px;margin-bottom:12px}
+.vwho .chip{min-height:48px;padding:8px 16px;font-size:16px;border-color:var(--line)}
+.vwho .chip[aria-pressed=true]{background:var(--act);border-color:var(--act);color:var(--actink)}
+.updbar{position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));z-index:30;min-height:52px;border:0;border-radius:14px;background:var(--act);color:var(--actink);font:600 16px Inter,sans-serif;padding:12px 16px;box-shadow:0 6px 20px rgba(0,0,0,.25)}

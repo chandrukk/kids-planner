@@ -55,6 +55,10 @@ python3 -m http.server 8000
 
 Then open http://localhost:8000.
 
+## Releasing
+
+Bump the version in three places together: `APP_VERSION` in app.js, `version.json`, and the `?v=` on the script and style tags in index.html (plus the cache name in sw.js). The home-screen app checks `version.json` each time it comes to the front and reloads itself when the version changed.
+
 ## Tests
 
 ```

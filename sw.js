@@ -1,6 +1,6 @@
 // Offline support: serve the app shell from cache, refresh it in the background.
-const CACHE = 'kids-planner-v8';
-const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'voice-parse.js', 'photo-read.js', 'lunch.js', 'family.js', 'sync.js', 'manifest.webmanifest',
+const CACHE = 'kids-planner-v9';
+const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'voice-parse.js', 'photo-read.js', 'lunch.js', 'family.js', 'sync.js', 'manifest.webmanifest', 'version.json',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', (e) => {
@@ -24,6 +24,6 @@ self.addEventListener('fetch', (e) => {
         caches.open(CACHE).then((c) => c.put(e.request, copy));
         return res;
       })
-      .catch(() => caches.match(e.request).then((r) => r || caches.match('index.html')))
+      .catch(() => caches.match(e.request, { ignoreSearch: true }).then((r) => r || caches.match('index.html')))
   );
 });
