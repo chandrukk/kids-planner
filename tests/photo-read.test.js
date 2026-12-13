@@ -45,4 +45,33 @@ ok(P.toRows('not json', base).rows.length === 0, 'bad json');
 ok(P.looksLikeKey('AIza' + 'x'.repeat(35)) && !P.looksLikeKey('sk-123'), 'key shape');
 const b = P.body('AAAA', 'image/jpeg', { today: '2026-12-03', tag: 'RSM flyer' });
 ok(b.contents[0].parts[0].inline_data.data === 'AAAA' && /RSM flyer/.test(b.contents[0].parts[1].text) && b.generationConfig.responseSchema === P.SCHEMA, 'request body');
+
+// Email text (B2): grade-only items go to kids in those grades; other grades are left out and counted.
+const gradeKids = (g) => (g === '4-9' ? ['a'] : g === 'K-2' ? [] : null);
+const mail = { events: [
+  { title: 'CML contest round 2', date: '2027-01-14', category: 'exam', grades: '4-9' },
+  { title: 'Kinder art night', date: '2027-01-20', category: 'meeting', grades: 'K-2' },
+  { title: 'Winter break, no classes', date: '2026-12-24', end_date: '2026-12-31', category: 'break' },
+  { title: 'Odd grades', date: '2027-01-22', category: 'other', grades: 'adults' }
+] };
+r = P.toRows(mail, Object.assign({}, base, { pickedKids: ['a', 'b'], gradeKids }));
+ok(r.rows.length === 3 && r.other === 1, 'one left out for other grades');
+const cml = r.rows.find((x) => x.title === 'CML contest round 2');
+assert.deepStrictEqual(cml.kids, ['a']); n++;
+ok(cml.notes === 'Grades 4-9', 'grade range in notes');
+assert.deepStrictEqual(r.rows.find((x) => x.title === 'Odd grades').kids, ['a', 'b']); n++;
+// One kid picked, grades fit only the other kid: left out.
+r = P.toRows(mail, Object.assign({}, base, { pickedKids: ['b'], gradeKids }));
+ok(!r.rows.some((x) => x.title === 'CML contest round 2') && r.other === 2, 'grades outside the picked kid');
+
+// Request bodies for text and PDF.
+const longMail = 'Hi parents,\nDec 18: Winter concert 6pm\n> quoted old line\n' + 'x'.repeat(300) + '\nOn Mon, Dec 1, 2026 at 9:00 AM School <a@b.org> wrote:\nOld stuff Jan 1: nope';
+const clean = P.cleanText(longMail);
+ok(/Winter concert/.test(clean) && !/quoted old line/.test(clean) && !/Old stuff/.test(clean), 'email cleanup drops quotes and older replies');
+ok(P.cleanText('y'.repeat(P.MAX_TEXT + 50)).length === P.MAX_TEXT, 'text capped');
+const bt = P.bodyText('Dec 18: concert', { today: '2026-12-12' });
+ok(bt.contents[0].parts.length === 1 && /pasted from an email/.test(bt.contents[0].parts[0].text) && /Dec 18: concert/.test(bt.contents[0].parts[0].text), 'text body');
+const bp = P.body('JVBER', 'application/pdf', { today: '2026-12-12', kind: 'pdf' });
+ok(bp.contents[0].parts[0].inline_data.mime_type === 'application/pdf' && /legend/.test(bp.contents[0].parts[1].text), 'pdf body');
+ok(/grades/.test(P.prompt({ today: '2026-12-12' })) && P.SCHEMA.properties.events.items.properties.grades, 'grades in prompt and schema');
 console.log(n + ' photo reader checks passed');

@@ -20,10 +20,10 @@ const fmtT=t=>{if(!t)return '';let[h,m]=t.split(':').map(Number);const ap=h>=12?
 const toMin=t=>{const[h,m]=t.split(':').map(Number);return h*60+m};
 const leadTxt=m=>(m=+m||0)>=1440?(m/1440)+(m===1440?' day':' days'):m>=60?(m/60)+(m===60?' hour':' hours'):m+' min';
 
-let S={v:1,kids:[],programs:[],events:[],lunch:{},fav:[],lead:{},drivers:[],pickLead:15,digest:{morning:'07:00',sunday:'18:00'},rev:0};
+let S={v:1,kids:[],programs:[],events:[],lunch:{},fav:[],lunchItems:{},lead:{},drivers:[],pickLead:15,digest:{morning:'07:00',sunday:'18:00'},rev:0};
 let canEdit=true,db=null,ref=null,mode='local',loaded=false,ready=false,loadErr='';
 let tab='today',filter=new Set(),weekStart=mon(todayS()),monthCur=todayS().slice(0,7),monthSel=todayS(),lunchWeek=mon(todayS());
-let importRows=[],importProg='';
+let importRows=[],importProg='',pasteText='',impFor='both',aiSrc='';
 let photos=[],photoRows=[],photoInfo=null,photoBusy='',photoErr='',photoFor='',photoTag='School calendar',photoProg='',photoFilter='';
 try{const h=location.hash.slice(1);if(TABS.some(t=>t[0]===h))tab=h}catch(e){}
 
@@ -42,7 +42,7 @@ async function flush(){
   if(!saveTimer)dirty=false;
 }
 function norm(x){
-  const o=Object.assign({v:1,kids:[],programs:[],events:[],lunch:{},fav:[],lead:{},drivers:[],pickLead:15,digest:null,rev:0},x||{});
+  const o=Object.assign({v:1,kids:[],programs:[],events:[],lunch:{},fav:[],lunchItems:{},lead:{},drivers:[],pickLead:15,digest:null,rev:0},x||{});
   ['kids','programs','events','fav'].forEach(k=>{if(!Array.isArray(o[k]))o[k]=[]});
   if(typeof o.lunch!=='object'||!o.lunch)o.lunch={};
   if(typeof o.lead!=='object'||!o.lead)o.lead={};
@@ -58,6 +58,7 @@ function norm(x){
   o.rev=Math.max(0,parseInt(o.rev,10)||0);
   o.programs=o.programs.filter(p=>p&&typeof p==='object'&&p.id).map(p=>({id:String(p.id),name:String(p.name??'Program')}));
   o.fav=o.fav.filter(f=>typeof f==='string'&&f.trim());
+  o.lunchItems=KPLunch.cleanCustom(o.lunchItems);
   const L={};Object.entries(o.lunch).forEach(([w,v])=>{if(/^\d{4}-\d{2}-\d{2}$/.test(w)&&v&&typeof v==='object'){L[w]={};Object.entries(v).forEach(([k,a])=>{if(Array.isArray(a))L[w][k]=[0,1,2,3,4].map(i=>typeof a[i]==='string'?a[i]:'')})}});o.lunch=L;
   const LD={};Object.entries(o.lead).forEach(([c,a])=>{if(own(CATS,c)&&Array.isArray(a))LD[c]=a.map(Number).filter(n=>Number.isFinite(n)&&n>0&&n<=43200)});o.lead=LD;
   o.kids=o.kids.filter(k=>k&&typeof k==='object'&&k.id).map(k=>Object.assign({},k,{id:String(k.id),name:String(k.name??'Kid'),grade:String(k.grade??''),school:String(k.school??''),color:/^#[0-9a-f]{6}$/i.test(k.color||'')?k.color:'#888888'}));
@@ -217,7 +218,9 @@ function vLunch(){
   h+=`<datalist id="favs">${S.fav.map(f=>`<option value="${esc(f)}">`).join('')}</datalist><div class="scroll" style="margin-top:14px"><table class="lunch"><thead><tr><th>Day</th>${S.kids.map(k=>`<th><span class="dot" style="background:${esc(k.color)}"></span> ${esc(k.name)}</th>`).join('')}</tr></thead><tbody>`;
   for(let w=0;w<5;w++){const d=addD(lunchWeek,w);h+=`<tr><td><b>${WD[pd(d).getDay()]}</b> <span class="sub">${pd(d).getDate()}</span></td>${S.kids.map(k=>{const v=(L[k.id]||[])[w]||'';return ro?`<td>${esc(v)||'<span class="sub">Not set</span>'}</td>`:`<td><input list="favs" data-lunch="${esc(k.id)}" data-w="${w}" value="${esc(v)}" aria-label="${esc(k.name)} ${WD[pd(d).getDay()]} lunch" placeholder="Pick or type"></td>`}).join('')}</tr>`}
   h+='</tbody></table></div>';
-  if(!ro)h+=`<div class="row" style="margin-top:14px"><button class="btn" data-act="copylunch">Copy last week</button><button class="btn" data-act="clearlunch">Clear this week</button></div>
+  if(!ro)h+=`<div class="row" style="margin-top:14px"><button class="btn pri" data-act="filllunch">Fill empty days with ideas</button><button class="btn" data-act="copylunch">Copy last week</button><button class="btn" data-act="clearlunch">Clear this week</button></div>`;
+  h+=vGrocery();
+  if(!ro)h+=vIdeas()+`
   <div class="panel" style="margin-top:22px"><h3>Favorite lunches</h3><p class="sub">These show up as choices in every box. New lunches you type are added here automatically.</p><div class="row">${S.fav.map((f,i)=>`<span class="chip" style="cursor:default">${esc(f)} <button class="btn sm favx" data-delfav="${i}" aria-label="Remove ${esc(f)}">×</button></span>`).join('')||'<span class="sub">None yet</span>'}</div><form class="row" data-form="fav"><input name="f" aria-label="New favorite lunch" placeholder="Add a favorite, like pasta salad" style="flex:1;min-width:200px"><button class="btn">Add</button></form></div>`;
   return h;
 }
@@ -245,16 +248,25 @@ function vForm(e,pre){
   <div class="full row"><button class="btn pri">${e?'Save changes':pre?'Looks good, save':'Add event'}</button>${pre&&pre.more?'<button type="button" class="btn" data-act="vskip">Skip this one</button>':''}${e||pre?'<button type="button" class="btn" data-act="close">Cancel</button>':''}</div></form>`;
 }
 function bringChips(x){const sg=KPFamily.suggestBring(x.title,x.cat,x.bring);return `<div class="row bsug" data-bsug>${sg.length?'<span class="sub">Ideas:</span>'+sg.map(b=>`<button type="button" class="chip" data-addbring="${esc(b)}">+ ${esc(b)}</button>`).join(''):''}</div>`}
+function whoChips(cur,attr){const who=S.kids.length>1?[...S.kids.map(k=>[k.id,k.name,k.color]),['both',S.kids.length===2?'Both':'All kids','']]:S.kids.map(k=>[k.id,k.name,k.color]);return `<div><div class="lbl">Who is it for?</div><div class="row">${who.map(([id,n,c])=>`<button class="chip pick" ${attr}="${esc(id)}" aria-pressed="${cur===id}">${c?`<span class="dot" style="background:${esc(c)}"></span>`:''}${esc(n)}</button>`).join('')}</div></div>`}
 function vImport(){
-  let h=`<div class="cols"><div class="sect"><h2>Paste dates from an email</h2><p class="sub">Paste a newsletter like RSM's "Important Dates". Each line that starts with a date becomes an event you can review before saving.</p>
-  <textarea id="paste" aria-label="Pasted newsletter text" placeholder="November 5: CML for Gr 4-9; Round 1&#10;November 8: Diwali. No classes&#10;November 25 - 28: Thanksgiving Break"></textarea>
+  if(S.kids.length===1)impFor=S.kids[0].id;else if(impFor!=='both'&&!kid(impFor))impFor='both';
+  const key=gKey(),busy=!!photoBusy;
+  let h=`<div class="cols"><div class="sect"><h2>Paste an email or newsletter</h2><p class="sub">In Mail or Gmail, tap and hold the email text, Select All, Copy, then tap Paste here. RSM, school, coach and club emails all work. ${key?'Gemini reads the dates, times and weekly classes, and you check them before saving.':'Lines that start with a date are read. Add a Gemini key to read any email.'}</p>
+  <div class="row"><button class="btn" data-act="pastecb">Paste</button>${pasteText?'<button class="btn" data-act="pasteclr">Clear</button>':''}</div>
+  <textarea id="paste" aria-label="Pasted email or newsletter text" placeholder="November 5: CML for Gr 4-9; Round 1&#10;November 8: Diwali. No classes&#10;November 25 - 28: Thanksgiving Break">${esc(pasteText)}</textarea>
+  ${S.kids.length?whoChips(impFor,'data-ifor'):''}
   <label>From program<select id="impprog"><option value="">None</option>${S.programs.map(p=>`<option value="${esc(p.id)}" ${importProg===p.id?'selected':''}>${esc(p.name)}</option>`).join('')}</select></label>
-  <div class="row"><button class="btn pri" data-act="parse">Read dates</button></div></div>
-  <div class="sect"><h2>Only have it on paper?</h2><p class="sub">Take a photo of a school calendar or a flyer, and the app reads the dates for you.</p><div class="row"><button class="btn" data-go="photos">Read a photo</button></div></div>
-  <div class="sect"><h2>Or load a calendar file</h2><p class="sub">School districts often offer an .ics calendar file. Download it on your phone, then pick it here.</p><input type="file" id="icsfile" aria-label="Calendar file" accept=".ics,text/calendar"></div></div>`;
+  ${busy?`<div class="vstat" role="status">${esc(aiSrc==='photo'?'Still reading a photo on the Photos tab…':photoBusy)}</div>`:`<div class="row">${key?'<button class="btn pri" data-act="aitext">Read with Gemini</button><button class="btn" data-act="parse">Quick read, no Gemini</button>':'<button class="btn pri" data-act="parse">Read dates</button><button class="btn" data-pa="gokey">Add Gemini key</button>'}</div>`}
+  ${photoErr&&aiSrc!=='photo'?`<div class="note warn" role="alert">${esc(photoErr)}</div>`:''}</div>
+  <div class="sect"><h2>School calendar PDF</h2><p class="sub">Download the Edison district calendar PDF to Files (from the district website or an email), then choose it here. Gemini reads the holidays, closings and early dismissals, and they go on every kid. Dates that passed, and dates already in the planner, are left out.</p>
+  ${key?(busy?'':`<div class="row"><label class="btn pri" style="flex-direction:row">Choose a PDF<input type="file" id="pdffile" accept="application/pdf,.pdf" hidden></label></div>`):'<div class="note warn">Reading a PDF needs your Gemini key. <button class="btn sm" data-pa="gokey">Add key</button></div>'}
+  <h2 style="margin-top:12px">Only have it on paper?</h2><p class="sub">Take a photo of a school calendar or a flyer, and the app reads the dates for you.</p><div class="row"><button class="btn" data-go="photos">Read a photo</button></div>
+  <h2 style="margin-top:12px">Or load a calendar file</h2><p class="sub">School districts often offer an .ics calendar file. Download it on your phone, then pick it here.</p><input type="file" id="icsfile" aria-label="Calendar file" accept=".ics,text/calendar"></div></div>`;
+  if(aiSrc&&aiSrc!=='photo')h+=aiReview();
   if(importRows.length){
     const n=importRows.filter(r=>r.on).length;
-    h+=`<div class="sect"><div class="spread"><h2>Review ${importRows.length} dates</h2><button class="btn pri" data-act="saveimport" ${n?'':'disabled'}>Save ${n} event${n===1?'':'s'}</button></div><p class="sub">Unticked rows are skipped. Rows for grades none of your kids are in start unticked. Rows already in the planner start unticked too.</p>${!importProg&&importRows.some(r=>r.on&&r.cat==='break')?'<div class="note warn">Pick the program these dates are from (above), or the "No class" dates won\'t skip its weekly classes.</div>':''}<div class="rcards">${importRows.map((r,i)=>{const yr=d=>esc(fmtShort(d))+(d.slice(0,4)!==todayS().slice(0,4)?', '+d.slice(0,4):'');return `<div class="rcard${r.on?'':' no'}"><label class="ck rdate"><input type="checkbox" data-ir="${i}" ${r.on?'checked':''} aria-label="Keep this date"><b>${yr(r.date)}${r.endDate?' to '+yr(r.endDate):''}</b>${r.start?' <span class="sub">'+fmtT(r.start)+'</span>':''}${r.rep?' <span class="sub">weekly</span>':''}${r.dup?' <span class="tag">Already added</span>':''}</label><label>Event<input data-it="${i}" value="${esc(r.title)}"></label><label>Type<select data-ic="${i}">${Object.entries(CATS).map(([k,v])=>`<option value="${k}" ${r.cat===k?'selected':''}>${v}</option>`).join('')}</select></label>${S.kids.length?`<div class="days">${S.kids.map(k=>`<label><input type="checkbox" data-ik="${i}" value="${esc(k.id)}" ${r.kids.includes(k.id)?'checked':''}>${esc(k.name)}</label>`).join('')}</div>`:''}</div>`}).join('')}</div></div>`;
+    h+=`<div class="sect" id="irev"><div class="spread"><h2>Review ${importRows.length} dates</h2><button class="btn pri" data-act="saveimport" ${n?'':'disabled'}>Save ${n} event${n===1?'':'s'}</button></div><p class="sub">Unticked rows are skipped. Rows for grades none of your kids are in start unticked. Rows already in the planner start unticked too.</p>${!importProg&&importRows.some(r=>r.on&&r.cat==='break')?'<div class="note warn">Pick the program these dates are from (above), or the "No class" dates won\'t skip its weekly classes.</div>':''}<div class="rcards">${importRows.map((r,i)=>{const yr=d=>esc(fmtShort(d))+(d.slice(0,4)!==todayS().slice(0,4)?', '+d.slice(0,4):'');return `<div class="rcard${r.on?'':' no'}"><label class="ck rdate"><input type="checkbox" data-ir="${i}" ${r.on?'checked':''} aria-label="Keep this date"><b>${yr(r.date)}${r.endDate?' to '+yr(r.endDate):''}</b>${r.start?' <span class="sub">'+fmtT(r.start)+'</span>':''}${r.rep?' <span class="sub">weekly</span>':''}${r.dup?' <span class="tag">Already added</span>':''}</label><label>Event<input data-it="${i}" value="${esc(r.title)}"></label><label>Type<select data-ic="${i}">${Object.entries(CATS).map(([k,v])=>`<option value="${k}" ${r.cat===k?'selected':''}>${v}</option>`).join('')}</select></label>${S.kids.length?`<div class="days">${S.kids.map(k=>`<label><input type="checkbox" data-ik="${i}" value="${esc(k.id)}" ${r.kids.includes(k.id)?'checked':''}>${esc(k.name)}</label>`).join('')}</div>`:''}</div>`}).join('')}</div></div>`;
   }
   return h;
 }
@@ -410,6 +422,9 @@ document.addEventListener('click',ev=>{
   if(d.delkid){const only=S.events.filter(e=>e.kids&&e.kids.length===1&&e.kids[0]===d.delkid).length;if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent=only?`Tap again (deletes ${only} of their event${only>1?'s':''})`:'Tap again';return}S.kids=S.kids.filter(k=>k.id!==d.delkid);S.events=S.events.filter(e=>!(e.kids&&e.kids.length===1&&e.kids[0]===d.delkid));S.events.forEach(e=>e.kids=(e.kids||[]).filter(k=>k!==d.delkid));Object.values(S.lunch).forEach(w=>delete w[d.delkid]);filter.delete(d.delkid);save();return render()}
   if(d.delprog){const used=S.events.filter(e=>e.program===d.delprog).length;if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent=used?`Tap again (${used} event${used>1?'s stay':' stays'}, but no-class dates stop skipping)`:'Tap again';return}S.programs=S.programs.filter(p=>p.id!==d.delprog);S.events.forEach(e=>{if(e.program===d.delprog)e.program=''});save();return render()}
   if(d.delfav!=null){S.fav.splice(+d.delfav,1);save();return render()}
+  if(d.ifor!=null){impFor=d.ifor;return render()}
+  if(d.idea!=null){if(!S.fav.includes(d.idea))S.fav.push(d.idea);save();render();return toast('Added to favorites')}
+  if(d.litems!=null)return itemsForm(d.litems);
   const a=d.act;
   if(a==='close'){voiceQ=[];return closeDlg()}
   if(a==='voice')return openVoice();
@@ -417,7 +432,15 @@ document.addEventListener('click',ev=>{
   if(a==='vstop'){try{rec&&rec.stop()}catch(e){}return}
   if(a==='vread')return readVoice();
   if(a==='vskip')return voiceQ.length?showNextVoice():closeDlg();
-  if(a==='parse'){const txt=document.getElementById('paste').value;importProg=document.getElementById('impprog').value;importRows=parsePaste(txt);if(!importProg&&S.programs.length===1&&importRows.some(r=>r.cat==='break'||/rsm/i.test(S.programs[0].name)))importProg=S.programs[0].id;render();document.getElementById('paste').value=txt;if(!importRows.length)toast('No dated lines found. Lines should start like "November 5:"');return}
+  if(a==='parse'){const txt=pasteText=document.getElementById('paste').value;importProg=document.getElementById('impprog').value;if(aiSrc!=='photo'){photoRows=[];photoInfo=null;photoErr='';aiSrc=''}importRows=parsePaste(txt);if(!importProg&&S.programs.length===1&&importRows.some(r=>r.cat==='break'||/rsm/i.test(S.programs[0].name)))importProg=S.programs[0].id;render();if(!importRows.length)toast('No dated lines found. Lines should start like "November 5:"');return}
+  if(a==='aitext'){const txt=pasteText=document.getElementById('paste').value;importProg=document.getElementById('impprog').value;if(!txt.trim())return toast('Paste the email first');if(!S.kids.length)return toast('Add your kids on the Family tab first');if(photoBusy)return;
+    const ks=forKids(impFor);return readAI('text',{tag:'Pasted email',text:txt,kids:ks.length?ks:S.kids.map(k=>k.id),program:importProg,schoolCal:false},()=>KPPhoto.readText(txt,gKey(),{today:todayS()},localStorage))}
+  if(a==='pastecb'){if(!navigator.clipboard||!navigator.clipboard.readText){document.getElementById('paste').focus();return toast('Tap and hold in the box, then Paste')}navigator.clipboard.readText().then(t=>{if(!t||!t.trim())return toast('Nothing copied yet. Copy the email text first.');pasteText=t;render()}).catch(()=>{const p=document.getElementById('paste');if(p)p.focus();toast('Tap and hold in the box, then Paste')});return}
+  if(a==='pasteclr'){pasteText='';importRows=[];if(aiSrc!=='photo'){photoRows=[];photoInfo=null;photoErr='';aiSrc=''}return render()}
+  if(a==='filllunch'){if(!S.kids.length)return;const off=[0,1,2,3,4].filter(w=>{const d=addD(lunchWeek,w);return occ(d,d).some(o=>o.e.cat==='break'&&!o.off)});const r=KPLunch.fill(S.lunch[lunchWeek]||{},S.kids.map(k=>k.id),S.fav,Date.now(),off);if(!r.filled)return toast('Every day already has a lunch');S.lunch[lunchWeek]=r.week;save();render();return toast('Filled '+r.filled+' lunch'+(r.filled>1?'es':'')+'. Tap any box to change it.')}
+  if(a==='grocshare')return shareGrocery();
+  if(a==='grocreset'){grocTick(lunchWeek,null);return render()}
+  if(a==='grocai')return askItems(b);
   if(a==='saveimport'){const keep=importRows.filter(r=>r.on);keep.forEach(r=>S.events.push({id:uid(),title:r.title.trim()||'Event',kids:r.kids,program:importProg,cat:r.cat,date:r.date,endDate:r.endDate||'',start:r.start||'',end:r.end||'',place:r.place||'',notes:r.notes||'',rep:r.rep||null,skip:r.skip||[]}));if(keep.length){monthCur=keep[0].date.slice(0,7);monthSel=keep[0].date}importRows=[];save();toast(keep.length+' events saved');return go('month')}
   if(a==='copylunch'){const prev=S.lunch[addD(lunchWeek,-7)];if(!prev)return toast('Last week has no lunches');const cur=S.lunch[lunchWeek];if(cur&&Object.values(cur).some(a=>a.some(Boolean))&&b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='Tap again to replace this week';return}S.lunch[lunchWeek]=JSON.parse(JSON.stringify(prev));save();render();return toast('Copied last week')}
   if(a==='clearlunch'){if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='Tap again to clear';return}delete S.lunch[lunchWeek];save();return render()}
@@ -428,6 +451,7 @@ document.addEventListener('submit',ev=>{
   ev.preventDefault();const f=ev.target,k=f.dataset.form,fd=new FormData(f);
   if(k==='kid'){const n=String(fd.get('name')||'').trim();if(!n)return;S.kids.push({id:uid(),name:n,grade:String(fd.get('grade')||'').trim(),school:'',color:COLORS.find(c=>!S.kids.some(k=>k.color.toLowerCase()===c))||COLORS[S.kids.length%COLORS.length]});save();return render()}
   if(k==='prog'){const n=String(fd.get('name')||'').trim();if(!n)return;S.programs.push({id:uid(),name:n});save();return render()}
+  if(k==='litems'){const name=f.dataset.name,items=KPLunch.parseItems(fd.get('items'));const kk=KPLunch.key(name);if(items.length)S.lunchItems[kk]=items;else delete S.lunchItems[kk];save();closeDlg();render();return toast(items.length?'Saved':'Back to the app\'s guess')}
   if(k==='fav'){const n=String(fd.get('f')||'').trim();if(n&&!S.fav.includes(n))S.fav.push(n);save();return render()}
   if(k==='one'){
     const e=S.events.find(x=>x.id===f.dataset.id),orig=f.dataset.date;if(!e)return closeDlg();
@@ -462,7 +486,7 @@ document.addEventListener('submit',ev=>{
 });
 document.addEventListener('change',ev=>{
   const t=ev.target,d=t.dataset;
-  if(d.lunch!=null){const wk=S.lunch[lunchWeek]=S.lunch[lunchWeek]||{};const arr=wk[d.lunch]=wk[d.lunch]||['','','','',''];const v=t.value.trim();arr[+d.w]=v;if(v&&!S.fav.includes(v))S.fav.push(v);save();return}
+  if(d.lunch!=null){const wk=S.lunch[lunchWeek]=S.lunch[lunchWeek]||{};const arr=wk[d.lunch]=wk[d.lunch]||['','','','',''];const v=t.value.trim();arr[+d.w]=v;if(v&&!S.fav.includes(v))S.fav.push(v);save();const g=document.getElementById('groc');if(g)g.outerHTML=vGrocery();return}
   if(d.kf){const k=kid(t.closest('[data-kid]').dataset.kid);if(d.kf==='name'&&!t.value.trim()){t.value=k.name;return toast('A kid needs a name')}k[d.kf]=t.value.trim();save();if(d.kf!=='school')render();return}
   if(d.got){const e=S.events.find(x=>x.id===d.got);if(!e)return;e.got=e.got||{};const a=e.got[d.gd]=e.got[d.gd]||[];const i=a.indexOf(t.value);if(t.checked&&i<0)a.push(t.value);if(!t.checked&&i>=0)a.splice(i,1);if(!a.length)delete e.got[d.gd];save();return render()}
   if(d.lead){S.lead[d.lead]=t.value?t.value.split(',').map(Number):[];save();return}
@@ -471,6 +495,8 @@ document.addEventListener('change',ev=>{
   if(d.ic!=null){importRows[+d.ic].cat=t.value;return}
   if(d.ik!=null){const r=importRows[+d.ik];r.kids=t.checked?[...new Set([...r.kids,t.value])]:r.kids.filter(x=>x!==t.value);return}
   if(t.id==='impprog'){importProg=t.value;return}
+  if(d.gk!=null){grocTick(lunchWeek,d.gk,t.checked);return render()}
+  if(t.id==='pdffile'){const f=t.files&&t.files[0];t.value='';return onPdf(f)}
   if(t.id==='icsfile'&&t.files[0]){t.files[0].text().then(txt=>{importRows=parseICS(txt);render();toast(importRows.length?importRows.length+' dates found':'No upcoming events in that file')});return}
   if(t.id==='restore'&&t.files[0]){const f=t.files[0];t.value='';f.text().then(txt=>{let n;try{const o=JSON.parse(txt);if(!o||typeof o!=='object'||!Array.isArray(o.events))throw 0;n=norm(o)}catch(e){return toast('That file is not a Kids Planner backup')}
     if(!confirm(`Replace this planner with the backup (${n.kids.length} kids, ${n.events.length} events)?`))return;const old=S;S=n;try{render()}catch(e){S=old;render();return toast('That backup could not be opened. Nothing changed.')}save();toast('Backup restored')});return}
@@ -588,7 +614,7 @@ const tagList=()=>[...new Set([...TAGS,...photos.map(p=>p.tag).filter(Boolean)])
 const dateLbl=d=>esc(fmtShort(d))+(d.slice(0,4)!==todayS().slice(0,4)?', '+d.slice(0,4):'');
 function vKey(){
   const k=gKey(),f=k?'':foundKey();
-  return `<div class="sect" id="gkey"><h2>Photo reading</h2><p class="sub">Photos of calendars and flyers are read by Google Gemini with your own free Gemini API key, the same kind your price estimator uses. Only the photo goes to Google. Your planner stays on this phone. Get a key at <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>.</p>
+  return `<div class="sect" id="gkey"><h2>Gemini reading</h2><p class="sub">Photos, calendar PDFs and pasted emails are read by Google Gemini with your own free Gemini API key, the same kind your price estimator uses. Only that photo, PDF or email text goes to Google. Your planner stays on this phone. Get a key at <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>.</p>
   ${k?`<div class="row"><span>Key saved, ending in <b>${esc(k.slice(-4))}</b></span><button class="btn sm" data-pa="keytest">Test it</button><button class="btn sm bad" data-pa="keydel">Remove</button></div>`:''}
   ${f?`<div class="note">Found a Gemini key from another of your apps on this phone (ending in ${esc(f.slice(-4))}). <button class="btn sm pri" data-pa="keyuse">Use it</button></div>`:''}
   <form class="row" data-form="gkey"><input name="k" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Gemini API key" placeholder="${k?'Paste a new key to replace it':'Paste your Gemini API key'}" style="flex:1;min-width:220px"><button class="btn${k?'':' pri'}">Save key</button></form></div>`;
@@ -603,12 +629,22 @@ function vPhotos(){
   <div class="form"><label>Tag<input id="ptag" list="ptags" value="${esc(photoTag)}" placeholder="School calendar"></label>
   <label>From program<select id="pprog"><option value="">None</option>${S.programs.map(p=>`<option value="${esc(p.id)}" ${photoProg===p.id?'selected':''}>${esc(p.name)}</option>`).join('')}</select></label></div>
   ${key?'':`<div class="note warn">Add your Gemini key on the Family tab so the app can read photos. Until then, photos are only saved to the library. <button class="btn sm" data-pa="gokey">Add key</button></div>`}
-  ${photoBusy?`<div class="vstat" role="status">${esc(photoBusy)}</div>`:`<div class="row"><label class="btn pri" style="flex-direction:row">Take a photo<input type="file" id="pcam" accept="image/*" capture="environment" hidden></label><label class="btn" style="flex-direction:row">Choose from Photos<input type="file" id="ppick" accept="image/*" hidden></label></div>`}
-  ${photoErr?`<div class="note warn" role="alert">${esc(photoErr)}</div>`:''}
+  ${photoBusy?`<div class="vstat" role="status">${esc(aiSrc==='photo'?photoBusy:'Still reading the '+(aiSrc==='pdf'?'PDF':'email')+' on the Import tab…')}</div>`:`<div class="row"><label class="btn pri" style="flex-direction:row">Take a photo<input type="file" id="pcam" accept="image/*" capture="environment" hidden></label><label class="btn" style="flex-direction:row">Choose from Photos<input type="file" id="ppick" accept="image/*" hidden></label></div>`}
+  ${photoErr&&aiSrc==='photo'?`<div class="note warn" role="alert">${esc(photoErr)}</div>`:''}
   </div><div class="sect"><h2>How it works</h2><p class="sub">1. Pick who it's for and a tag. 2. Take or choose the photo. 3. Gemini reads the dates (10 to 30 seconds for a full-year calendar). 4. Check and fix each date, remove any you don't want, then save them all.</p><p class="sub">Dates that already passed, and dates already in your planner, are left out for you.</p></div></div>`;
+  if(aiSrc==='photo')h+=aiReview();
+  const shown=photos.filter(p=>!photoFilter||p.tag===photoFilter),used=[...new Set(photos.map(p=>p.tag).filter(Boolean))];
+  h+=`<div class="sect"><div class="spread"><h2>Photo library</h2><span class="sub">${photos.length} photo${photos.length===1?'':'s'}, saved on this phone only</span></div>
+  ${used.length>1?`<div class="row"><button class="chip" data-ptag="" aria-pressed="${!photoFilter}">All</button>${used.map(t=>`<button class="chip" data-ptag="${esc(t)}" aria-pressed="${photoFilter===t}">${esc(t)}</button>`).join('')}</div>`:''}
+  ${shown.length?`<div class="pgal">${shown.map(p=>`<button class="pcard" data-pid="${esc(p.id)}"><img src="${esc(thumbOf(p))}" alt="${esc(p.tag||'Photo')}" loading="lazy"><span class="ti">${esc(p.tag||'Photo')}</span><span class="sub">${esc(new Date(p.added).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}))}${p.count?` · ${p.count} date${p.count>1?'s':''}`:''}</span></button>`).join('')}</div>`:'<div class="empty">No photos yet. Your school calendar is a good first one.</div>'}</div>`;
+  return h;
+}
+// Review list for anything Gemini read (photo, PDF or email). Shown on the tab it came from.
+function aiReview(){
+  let h='';
   if(photoInfo&&photoRows.length){
-    const n=photoRows.length,extra=[photoInfo.past&&`${photoInfo.past} past date${photoInfo.past>1?'s':''}`,photoInfo.dups&&`${photoInfo.dups} already in your planner`].filter(Boolean).join(' and ');
-    h+=`<div class="sect" id="preview"><div class="spread"><h2>Check ${n} date${n>1?'s':''}</h2><div class="row"><button class="btn pri" data-pa="psave">Save all ${n}</button><button class="btn" data-pa="pcancel">Discard</button></div></div><p class="sub">From "${esc(photoInfo.tag)}"${photoInfo.source?` (${esc(photoInfo.source)})`:''}. Fix anything Gemini got wrong, and tap Remove on dates you don't want.${extra?` Left out: ${esc(extra)}.`:''}</p>
+    const n=photoRows.length,extra=[photoInfo.past&&`${photoInfo.past} past date${photoInfo.past>1?'s':''}`,photoInfo.dups&&`${photoInfo.dups} already in your planner`,photoInfo.other&&`${photoInfo.other} for other grades`].filter(Boolean).join(' and ');
+    h+=`<div class="sect" id="preview"><div class="spread"><h2>Check ${n} date${n>1?'s':''}</h2><div class="row"><button class="btn pri" data-pa="psave">Save all ${n}</button><button class="btn" data-pa="pcancel">Discard</button></div></div><p class="sub">From ${photoInfo.src==='text'?'the pasted email':`"${esc(photoInfo.tag)}"`}${photoInfo.source?` (${esc(photoInfo.source)})`:''}. Fix anything Gemini got wrong, and tap Remove on dates you don't want.${extra?` Left out: ${esc(extra)}.`:''}</p>
     <div class="rcards">${photoRows.map((r,i)=>`<div class="rcard"><div class="spread"><b>${dateLbl(r.date)}${r.endDate?' to '+dateLbl(r.endDate):''}</b><button class="btn sm bad" data-prdel="${i}">Remove</button></div>
       ${r.whole||r.rep?`<div class="row">${r.whole?'<span class="tag">Whole school</span>':''}${r.rep?`<span class="tag">Weekly on ${esc(r.rep.days.map(d=>WD[d]).join(', '))}${r.rep.until?' until '+esc(fmtShort(r.rep.until)):''}</span>`:''}</div>`:''}
       <label>Event<input data-pf="title" data-pi="${i}" value="${esc(r.title)}"></label>
@@ -617,12 +653,9 @@ function vPhotos(){
       ${S.kids.length?`<div class="days">${S.kids.map(k=>`<label><input type="checkbox" data-pk="${i}" value="${esc(k.id)}" ${r.kids.includes(k.id)?'checked':''}>${esc(k.name)}</label>`).join('')}</div>`:''}
       ${r.notes?`<p class="sub">${esc(r.notes)}</p>`:''}</div>`).join('')}</div>
     <div class="row" style="margin-top:14px"><button class="btn pri" data-pa="psave">Save all ${n}</button></div></div>`;
-  }else if(photoInfo){h+=`<div class="note">${photoInfo.empty?'Gemini found no dates in that photo.':'Every date in that photo is already in your planner or has passed.'} The photo is saved in your library.</div>`}
-  const shown=photos.filter(p=>!photoFilter||p.tag===photoFilter),used=[...new Set(photos.map(p=>p.tag).filter(Boolean))];
-  h+=`<div class="sect"><div class="spread"><h2>Photo library</h2><span class="sub">${photos.length} photo${photos.length===1?'':'s'}, saved on this phone only</span></div>
-  ${used.length>1?`<div class="row"><button class="chip" data-ptag="" aria-pressed="${!photoFilter}">All</button>${used.map(t=>`<button class="chip" data-ptag="${esc(t)}" aria-pressed="${photoFilter===t}">${esc(t)}</button>`).join('')}</div>`:''}
-  ${shown.length?`<div class="pgal">${shown.map(p=>`<button class="pcard" data-pid="${esc(p.id)}"><img src="${esc(thumbOf(p))}" alt="${esc(p.tag||'Photo')}" loading="lazy"><span class="ti">${esc(p.tag||'Photo')}</span><span class="sub">${esc(new Date(p.added).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}))}${p.count?` · ${p.count} date${p.count>1?'s':''}`:''}</span></button>`).join('')}</div>`:'<div class="empty">No photos yet. Your school calendar is a good first one.</div>'}</div>`;
+  }else if(photoInfo){const th={photo:'photo',pdf:'PDF',text:'email'}[photoInfo.src]||'photo';h+=`<div class="note">${photoInfo.empty?`Gemini found no dates in that ${th}.`:`Every date in that ${th} is already in your planner, has passed, or is for other grades.`}${photoInfo.src==='photo'?' The photo is saved in your library.':''}</div>`}
   return h;
+
 }
 let bigURL='';
 async function openPhoto(id){
@@ -648,31 +681,46 @@ async function onPhotoFile(file){
   await readPhoto(meta,full);
 }
 async function readPhoto(meta,blob){
-  photoErr='';photoRows=[];photoInfo=null;photoBusy='Reading the dates… this can take up to 30 seconds.';if(tab!=='photos')go('photos');else render();
-  try{
+  if(tab!=='photos')go('photos');
+  return readAI('photo',{id:meta.id,tag:meta.tag,kids:meta.kids,program:meta.program,schoolCal:/school/i.test(meta.tag||'')},async()=>{
     blob=blob||await photoFull(meta.id);if(!blob)throw new Error('That photo is missing from this phone');
-    const txt=await KPPhoto.read(blob,gKey(),{today:todayS(),tag:meta.tag},localStorage);
+    return KPPhoto.read(blob,gKey(),{today:todayS(),tag:meta.tag,kind:'photo'},localStorage)});
+}
+// Grade ranges from Gemini, like "4-9". When a kid has no grade set, don't use grades to leave things out.
+const gradeFit=g=>{const r=gradeKids('grade '+g);return r&&!r.length&&S.kids.some(k=>!String(k.grade||'').trim())?null:r};
+const BUSY={photo:'Reading the dates… this can take up to 30 seconds.',pdf:'Reading the PDF… a full-year calendar can take up to a minute.',text:'Reading the email…'};
+async function readAI(src,info,getText){
+  if(photoBusy){toast('Still reading the last one. Wait for it to finish.');return}
+  if(photoRows.length&&aiSrc&&aiSrc!==src&&(aiSrc==='photo'||src==='photo')&&!confirm('You have dates from the '+({photo:'photo',pdf:'PDF',text:'email'}[aiSrc])+' you haven\'t saved. Discard them?'))return;
+  aiSrc=src;photoErr='';photoRows=[];photoInfo=null;if(src!=='photo')importRows=[];photoBusy=BUSY[src];render();
+  let ok=false;
+  try{
+    const txt=await getText();
     const have=new Set(S.events.map(e=>dupKey(e.date,e.title)));
-    const res=KPPhoto.toRows(txt,{today:todayS(),kids:S.kids,pickedKids:meta.kids,program:meta.program,schoolCal:/school/i.test(meta.tag||''),dupKey:(d,t)=>have.has(dupKey(d,t))});
+    const res=KPPhoto.toRows(txt,{today:todayS(),kids:S.kids,pickedKids:info.kids,program:info.program,schoolCal:!!info.schoolCal,gradeKids:gradeFit,dupKey:(d,t)=>have.has(dupKey(d,t))});
     const seen=new Set();res.rows.forEach(r=>{const k=dupKey(r.date,r.title);if(seen.has(k))r.dup=true;seen.add(k)});
     photoRows=res.rows.filter(r=>!r.dup);
-    photoInfo={id:meta.id,tag:meta.tag,source:res.source,past:res.past,dups:res.rows.length-photoRows.length,empty:!res.rows.length&&!res.past};
+    photoInfo={id:info.id||'',src,tag:info.tag,source:res.source,past:res.past,other:res.other,dups:res.rows.length-photoRows.length,empty:!res.rows.length&&!res.past&&!res.other};ok=true;
   }catch(e){photoErr=e.message||String(e)}
-  photoBusy='';render();
-  const pv=document.getElementById('preview');if(pv)pv.scrollIntoView({behavior:'smooth',block:'start'});
+  photoBusy='';
+  // Email text: when Gemini fails or finds nothing, fall back to the simple line reader.
+  if(src==='text'&&(!ok||photoInfo.empty)){const rows=parsePaste(info.text||'');if(rows.length){importRows=rows;photoInfo=null;photoErr=(ok?'Gemini found no dates in the email':'Gemini couldn\'t read it')+', so here are the lines that start with a date.'}}
+  render();
+  const pv=document.getElementById(importRows.length&&src==='text'?'irev':'preview');if(pv)pv.scrollIntoView({behavior:'smooth',block:'start'});
 }
 function savePhotoRows(){
   if(!photoInfo||!photoRows.length)return;
-  const pid=photoInfo.id,meta=photos.find(p=>p.id===pid);let n=0;
+  const src=photoInfo.src||'photo',pid=src==='photo'?photoInfo.id:'',meta=pid&&photos.find(p=>p.id===pid);let n=0;
+  const from=src==='text'?'From an email':src==='pdf'?'From PDF: '+(photoInfo.tag||'calendar'):'From photo: '+(photoInfo.tag||'Photo');
   for(const r of photoRows){
     const date=/^\d{4}-\d{2}-\d{2}$/.test(r.date)?r.date:'';if(!date)continue;
-    const e={id:uid(),title:String(r.title||'').trim()||'Event',kids:r.kids.slice(),program:r.program||'',cat:own(CATS,r.cat)?r.cat:'other',date,endDate:!r.rep&&r.endDate>date?r.endDate:'',start:r.start||'',end:r.start&&r.end>r.start?r.end:'',place:'',notes:[r.notes,'From photo: '+(photoInfo.tag||'Photo')].filter(Boolean).join('\n'),rep:r.rep?{...r.rep,days:r.rep.days.slice()}:null,skip:[],photo:pid};
+    const e={id:uid(),title:String(r.title||'').trim()||'Event',kids:r.kids.slice(),program:r.program||'',cat:own(CATS,r.cat)?r.cat:'other',date,endDate:!r.rep&&r.endDate>date?r.endDate:'',start:r.start||'',end:r.start&&r.end>r.start?r.end:'',place:'',notes:[r.notes,from].filter(Boolean).join('\n'),rep:r.rep?{...r.rep,days:r.rep.days.slice()}:null,skip:[]};if(pid)e.photo=pid;
     if(e.rep){let i=0;while(!e.rep.days.includes(pd(e.date).getDay())&&i<7){e.date=addD(e.date,1);i++}if(e.rep.until&&e.rep.until<e.date)e.rep.until=''}
     S.events.push(e);n++;
   }
   const first=photoRows.map(r=>r.date).filter(Boolean).sort()[0];
   if(meta){meta.count=(meta.count||0)+n;photoPut(meta).catch(()=>{})}
-  photoRows=[];photoInfo=null;save();toast(n+' date'+(n===1?'':'s')+' saved');
+  photoRows=[];photoInfo=null;aiSrc='';if(src==='text')pasteText='';save();toast(n+' date'+(n===1?'':'s')+' saved');
   if(first){monthCur=first.slice(0,7);monthSel=first}go('month');
 }
 document.addEventListener('click',ev=>{
@@ -688,7 +736,7 @@ document.addEventListener('click',ev=>{
   if(a==='keydel'){if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='Tap again to remove';return}try{localStorage.removeItem(KEYK)}catch(e){}toast('Key removed');return render()}
   if(a==='keytest'){b.disabled=true;b.textContent='Testing…';fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=1',{headers:{'x-goog-api-key':gKey()}}).then(r=>toast(r.ok?'The key works':r.status===429?'The key works, but the free limit is used up for now':'Google did not accept this key')).catch(()=>toast('Could not reach Google. Check your connection.')).finally(()=>{b.disabled=false;b.textContent='Test it'});return}
   if(a==='psave')return savePhotoRows();
-  if(a==='pcancel'){photoRows=[];photoInfo=null;return render()}
+  if(a==='pcancel'){photoRows=[];photoInfo=null;photoErr='';return render()}
   if(a==='pread'){const p=photos.find(x=>x.id===d.id);if(!p)return;if(!gKey()){closeDlg();return go('family')}closeDlg();return readPhoto(p)}
   if(a==='pdel'){if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='Tap again to delete the photo';return}photoDel(d.id).then(()=>{closeDlg();if(photoInfo&&photoInfo.id===d.id){photoInfo=null;photoRows=[]}render();toast('Photo deleted. Its dates stay in the planner.')}).catch(()=>toast('Could not delete the photo'));return}
 });
@@ -875,6 +923,56 @@ document.addEventListener('visibilitychange',()=>{if(document.visibilityState!==
 // Refresh the "what to bring" ideas as the event name or type changes.
 let bsugT;document.addEventListener('input',ev=>{const t=ev.target,f=t.closest&&t.closest('form[data-form=event]');if(!f||!['title','cat','bring'].includes(t.name))return;clearTimeout(bsugT);bsugT=setTimeout(()=>{const box=f.querySelector('[data-bsug]');if(box)box.outerHTML=bringChips({title:f.elements.title.value,cat:f.elements.cat.value,bring:KPFamily.parseBring(f.elements.bring.value)})},250)});
 document.addEventListener('change',ev=>{const t=ev.target;if(t.name==='cat'&&t.closest('form[data-form=event]'))t.dispatchEvent(new Event('input',{bubbles:true}))});
+/* ---------- school calendar PDF (B3) ---------- */
+async function onPdf(file){
+  if(!file)return;
+  if(!S.kids.length)return toast('Add your kids on the Family tab first');
+  if(!/pdf$/i.test(file.type)&&!/\.pdf$/i.test(file.name||''))return toast('That file is not a PDF');
+  if(file.size>14e6){if(photoBusy)return toast('Still reading. Wait for it to finish.');aiSrc='pdf';photoRows=[];photoInfo=null;photoErr='That PDF is over 14 MB, too big to send to Gemini. Take a photo of the calendar page instead, or find a smaller version of the file.';return render()}
+  return readAI('pdf',{tag:(file.name||'School calendar').replace(/\.pdf$/i,''),kids:S.kids.map(k=>k.id),program:'',schoolCal:true},()=>KPPhoto.read(new Blob([file],{type:'application/pdf'}),gKey(),{today:todayS(),tag:'School district calendar',kind:'pdf'},localStorage));
+}
+/* ---------- lunch ideas and grocery list (B8) ---------- */
+// Ticks on the grocery list are kept on this phone only, so whoever is shopping can tick things off.
+const GROCK='kidsplanner-grocery';let lunchWhatOpen=false;
+document.addEventListener('toggle',ev=>{if(ev.target.id==='lwhat')lunchWhatOpen=ev.target.open},true);
+function grocTicks(wk){try{const o=JSON.parse(localStorage.getItem(GROCK)||'{}');return Array.isArray(o[wk])?o[wk]:[]}catch(e){return []}}
+function grocTick(wk,key,on){let o={};try{o=JSON.parse(localStorage.getItem(GROCK)||'{}')||{}}catch(e){}
+  let a=Array.isArray(o[wk])?o[wk]:[];if(key===null)a=[];else if(on&&!a.includes(key))a.push(key);else if(!on)a=a.filter(x=>x!==key);
+  if(a.length)o[wk]=a;else delete o[wk];Object.keys(o).sort().slice(0,-6).forEach(k=>delete o[k]);try{localStorage.setItem(GROCK,JSON.stringify(o))}catch(e){}}
+const weekLunches=wk=>{const L=S.lunch[wk]||{},out=[];S.kids.forEach(k=>(L[k.id]||[]).forEach(v=>{v=String(v||'').trim();if(v&&!out.some(x=>KPLunch.key(x)===KPLunch.key(v)))out.push(v)}));return out};
+function grocList(){return KPLunch.grocery(S.lunch[lunchWeek]||{},S.kids.map(k=>k.id),S.lunchItems)}
+function vGrocery(){
+  const g=grocList(),tk=grocTicks(lunchWeek),names=weekLunches(lunchWeek);
+  let h=`<div class="sect" id="groc" style="margin-top:22px"><div class="spread"><h2>Grocery list for this week</h2>${g.count?`<div class="row"><button class="btn sm pri" data-act="grocshare">Send list</button>${tk.length?'<button class="btn sm" data-act="grocreset">Untick all</button>':''}</div>`:''}</div>`;
+  if(!names.length)return h+'<p class="sub">Plan some lunches above, and the things to buy show up here.</p></div>';
+  h+=`<p class="sub">Built from this week's lunches. Tick things off as you shop (ticks stay on this phone).</p>`;
+  h+=g.aisles.map(a=>`<div class="gaisle"><h3>${esc(a.aisle)}</h3>${a.items.map(x=>`<label class="gitem${tk.includes(x.key)?' got':''}"><input type="checkbox" data-gk="${esc(x.key)}" ${tk.includes(x.key)?'checked':''}><span><b>${esc(x.name)}</b><span class="sub"> for ${esc(x.lunches.join(', '))}${x.uses>1?` (${x.uses} lunches)`:''}</span></span></label>`).join('')}</div>`).join('');
+  if(g.unknown.length)h+=`<div class="note">Not sure what goes into ${g.unknown.map(u=>'<b>'+esc(u)+'</b>').join(', ')}.${canEdit?` ${gKey()?'<button class="btn sm pri" data-act="grocai">Ask Gemini</button> or tap':'Tap'} a lunch below to say what's in it.`:''}</div>`;
+  h+=`<details class="panel" id="lwhat" ${lunchWhatOpen?'open':''}><summary><b>What's in each lunch</b></summary>${names.map(n=>{const r=KPLunch.itemsFor(n,S.lunchItems);return `<div class="spread"><span><b>${esc(n)}</b><br><span class="sub">${r.known?esc(r.items.map(i=>i.name).join(', ')):'Not known yet'}</span></span>${canEdit?`<button class="btn sm" data-litems="${esc(n)}">Change</button>`:''}</div>`}).join('')}</details></div>`;
+  return h;
+}
+function vIdeas(){
+  const have=new Set(S.fav.map(f=>KPLunch.key(f)));
+  return `<div class="panel" style="margin-top:22px"><h3>Lunch ideas</h3><p class="sub">Tap one to add it to your favorites, so it shows up as a choice in every box. "Fill empty days" uses your favorites first, then these.</p>${KPLunch.IDEAS.map(([g,list])=>{const l=list.filter(x=>!have.has(KPLunch.key(x)));return l.length?`<div><div class="lbl">${esc(g)}</div><div class="row bsug">${l.map(x=>`<button class="chip" data-idea="${esc(x)}">+ ${esc(x)}</button>`).join('')}</div></div>`:''}).join('')||'<p class="sub">All the ideas are in your favorites.</p>'}</div>`;
+}
+function itemsForm(name){
+  const r=KPLunch.itemsFor(name,S.lunchItems),own=!!S.lunchItems[KPLunch.key(name)];
+  openDlg(`<h2>What's in ${esc(name)}?</h2><form data-form="litems" data-name="${esc(name)}" class="sect"><label>Things to buy, one per line<textarea name="items" style="min-height:150px" placeholder="Tortillas&#10;Paneer&#10;Bell peppers">${esc(r.items.map(i=>i.name).join('\n'))}</textarea></label><p class="sub">${own?'You set this list. Clear the box and save to go back to the app\'s guess.':r.known?'This is the app\'s guess. Change it to fit how you make it.':'The app doesn\'t know this one yet.'}</p><div class="row"><button class="btn pri">Save</button><button type="button" class="btn" data-act="close">Cancel</button></div></form>`);
+}
+function shareGrocery(){
+  const t=KPLunch.asText(grocList(),'Groceries for lunches, week of '+pd(lunchWeek).toLocaleDateString('en-US',{month:'short',day:'numeric'}),grocTicks(lunchWeek));
+  if(navigator.share)return shareText(t);copyText(t);
+}
+async function askItems(b){
+  const names=grocList().unknown;if(!names.length)return;if(!gKey())return go('family');
+  b.disabled=true;b.textContent='Asking…';
+  try{
+    const txt=await KPPhoto.ask({contents:[{role:'user',parts:[{text:KPLunch.itemsPrompt(names)}]}],generationConfig:{temperature:0,responseMimeType:'application/json',responseSchema:KPLunch.ITEMS_SCHEMA}},gKey(),localStorage,'text');
+    const got=KPLunch.itemsFromGemini(txt,names),n=Object.keys(got).length;
+    Object.assign(S.lunchItems,got);if(n)save();render();toast(n?'Added what goes into '+n+' lunch'+(n>1?'es':'')+'. Tap Change to fix any.':'Gemini could not tell. Tap a lunch to say what\'s in it.');
+  }catch(e){b.disabled=false;b.textContent='Ask Gemini';toast(e.message||'Gemini did not answer')}
+}
+document.addEventListener('input',ev=>{if(ev.target.id==='paste')pasteText=ev.target.value});
 setInterval(()=>{if(document.visibilityState==='visible')syncPull()},5*60e3);
 boot();
 }

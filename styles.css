@@ -150,3 +150,13 @@ pre.digest{white-space:pre-wrap;font:15px/1.5 Inter,sans-serif;background:var(--
 .code{font:14px ui-monospace,Menlo,monospace;background:var(--soft);border-radius:10px;padding:10px 12px;word-break:break-all;margin:8px 0;user-select:all;-webkit-user-select:all}
 ol.steps{padding-left:20px;margin:8px 0 12px;display:flex;flex-direction:column;gap:6px}
 details summary{cursor:pointer;font-weight:600}
+/* grocery list (B8) */
+.gaisle{display:flex;flex-direction:column;gap:2px;margin-top:6px}
+.gaisle h3{font-size:15px;margin:6px 0 2px;color:var(--mute)}
+.gitem{display:flex;flex-direction:row;align-items:center;gap:12px;padding:8px 4px;border-bottom:1px solid var(--line);min-height:44px;font-weight:400;cursor:pointer}
+.gitem input{width:22px;height:22px;flex:none}
+.gitem.got b{text-decoration:line-through;color:var(--mute)}
+details.panel summary{cursor:pointer;min-height:32px;display:flex;align-items:center}
+details.panel .spread{border-top:1px solid var(--line);padding-top:10px}
+.bsug .chip[data-idea]{min-height:44px}
+details.panel summary{min-height:44px}

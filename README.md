@@ -12,15 +12,15 @@ A private family planner for the kids' classes, exams, school dates and weekly l
 | Week and Month | Every class and event by day, a kid filter, and "No class" days shown struck through |
 | Voice | Tap the blue mic and say it, like "Boo has RSM every Wednesday 5 to 7" or "Pooh has a class today 6:30 to 8:30". The app fills in kid, date, times and weekly days, and you check and fix it before saving. Nothing is sent anywhere: Safari turns speech into text, and simple rules on the phone read it |
 | Add | One-off events and weekly series (until a date or for a number of sessions), grouped under programs such as RSM |
-| Import | Paste a newsletter such as RSM's "Important Dates" email, or load a school .ics file. Grade tags like "Gr 4-9" suggest the right kid, and you review everything before it is saved |
+| Import | Paste any email or newsletter (RSM, school, coach) and Google Gemini finds the dates, times and weekly classes; without a key, or if Gemini fails, a quick reader takes lines that start with a date. Pick the Edison district calendar **PDF** and Gemini reads the holidays, closings and early dismissals for every kid. A school .ics file works too. Grade tags like "Gr 4-9" go to the right kid, past and duplicate dates are left out, and you review everything before it is saved |
 | Photos | Take or pick a photo of a school calendar or a flyer (RSM, Scholars...), say which kid it's for, and Google Gemini reads every date. School holidays and early dismissals go to every kid. You check and fix each date, remove any you don't want, then save them all. Each photo stays in a tagged photo library on the phone (School calendar, RSM flyer...) so you can look at it again later |
-| Lunch | A weekday lunch grid per kid, favourite lunches, copy last week |
+| Lunch | A weekday lunch grid per kid, favourite lunches, copy last week, lunch ideas, **Fill empty days with ideas**, and a **grocery list** built from the week's lunches, grouped by aisle, with ticks while you shop (kept on that phone) and **Send list**. Tap a lunch under "What's in each lunch" to set its items, or ask Gemini for lunches the app doesn't know |
 | One date only | Tap a class in a weekly series, then **Change this date only** to move that one session to another day, time or place, add a note, or swap the driver. The rest of the series stays the same, and **Undo the change** puts it back |
 | What to bring | Each event has a "What to bring" list (calculator for CML, cleats for soccer, permission slips), with ideas based on the event's name. Tick things off per date; what's left shows as "Bring 2" on the event and in the summaries |
 | Drivers | Add drivers in Family (Dad, Mom, a carpool), then say who drops off and who picks up for each event or a single date. Today shows "Driving today" with when to leave for pick-up, and the calendar gets a pick-up alert before the class ends |
 | Summaries | Today has **Today's summary** and **Week ahead**: classes, what to bring, who drives and lunch, ready to read or send by text. With sharing on, both phones also get them as 7am and Sunday-evening alerts from the Kids calendar (times are set in Family) |
 | Sharing | Family, then **Share with your wife's phone**: the planner is encrypted on the phone and kept in a private GitHub gist with your own token. The other phone joins with a code and shows the planner (view only), updating when it's opened. Both phones can subscribe to the **Kids calendar feed**, which updates itself with every event, alert and summary |
-| Family | Kids, programs, drivers, reminder lead times, Gemini key for photo reading, "Add everything to iPhone Calendar", backup and restore |
+| Family | Kids, programs, drivers, reminder lead times, Gemini key for reading photos, PDFs and emails, "Add everything to iPhone Calendar", backup and restore |
 
 "No class" and break dates in a program automatically skip that program's weekly sessions, both in the app and in the calendar file it creates.
 
@@ -34,7 +34,7 @@ Open the GitHub Pages link: https://chandrukk.github.io/kids-planner/
 
 ## Photo reading setup
 
-Get a free Gemini API key at https://aistudio.google.com/apikey (or reuse the one from the price estimator), then paste it in Family, then **Photo reading**. The key is kept on the phone only and is not in backup files. Photos are stored on the phone (IndexedDB) and are not in backup files either.
+Get a free Gemini API key at https://aistudio.google.com/apikey (or reuse the one from the price estimator), then paste it in Family, then **Gemini reading**. The key is kept on the phone only and is not in backup files. Photos are stored on the phone (IndexedDB) and are not in backup files either.
 
 ## Sharing setup
 
@@ -62,11 +62,13 @@ node tests/voice-parse.test.js
 node tests/photo-read.test.js
 node tests/family.test.js
 node tests/sync.test.js
+node tests/lunch.test.js
 ```
 
 ## Files
 
 - `index.html`: page shell
+- `lunch.js`: lunch ideas, what goes into each lunch, the grocery list and filling empty days
 - `voice-parse.js`: reads a spoken sentence into draft events (kid, date, times, weekly days, until or number of sessions)
 - `photo-read.js`: builds the Gemini request for a photo and turns its answer into draft events (dates, times, weekly classes, whole-school dates)
 - `family.js`: one-date changes to a series, what-to-bring lists and ideas, pick-up times, and the morning and week summaries
