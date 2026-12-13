@@ -8,6 +8,10 @@ let n = 0;
 const check = (t, want) => { const r = one(t); for (const [k, v] of Object.entries(want)) assert.deepStrictEqual(r[k], v, t + ' -> ' + k); n++; };
 
 check('Boo Boo has a class today 6:30 to 8:30', { kids: ['a'], title: 'Class', date: '2026-12-03', start: '18:30', end: '20:30', rep: null });
+check('Boo Boo has swimming Saturday 10 to 12', { start: '10:00', end: '12:00' });
+check('Pooh has art Sunday 11 to 1', { start: '11:00', end: '13:00' });
+check('Pooh has chess Saturday 9 to 10', { start: '09:00', end: '10:00' });
+check('Boo Boo has swim every Saturday until November 1', { date: '2026-12-05', rep: { days: [6], until: '2027-11-01', count: 0, interval: 1 } });
 check('Boo has a class today 6:30 2 8:30', { kids: ['a'], start: '18:30', end: '20:30' });
 check('Boo Boo has RSM every Wednesday from 5 to 7', { title: 'RSM', program: 'p', date: '2026-12-09', start: '17:00', end: '19:00', rep: { days: [3], until: '', count: 0, interval: 1 } });
 check('Pooh has piano every Tuesday and Thursday at 4:30 for an hour', { kids: ['b'], title: 'Piano', start: '16:30', end: '17:30', rep: { days: [2, 4], until: '', count: 0, interval: 1 } });
