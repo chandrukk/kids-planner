@@ -137,7 +137,11 @@
       if (!m1 && !m2 && !a1 && !a2 && !/^(from|between)\b/.test(m.trim()) && (+h1 > 12 || +h2 > 12 || /\b(?:grades?|gr)\s*$/.test(st.s.slice(0, Math.max(0, st.s.indexOf(m)))))) return false;
       let s, e;
       if (+h1 > 12 || +h2 > 12) { s = hm(h1, m1, +h1 > 12 ? '' : a1); e = hm(h2, m2, +h2 > 12 ? '' : a2); }
-      else {
+      else if (!a1 && !a2) {
+        // No am/pm said: an end of 1-9 or 12 is afternoon/evening, 10-11 is morning, and the start is the latest time before it.
+        e = hm(h2, m2, (+h2 >= 1 && +h2 <= 9) || +h2 === 12 ? 'pm' : 'am');
+        s = hm(h1, m1, 'pm'); if (toMin(s) >= toMin(e)) s = hm(h1, m1, 'am');
+      } else {
         const ap2 = a2 || a1 || guessAp(h1);
         e = hm(h2, m2, ap2);
         s = hm(h1, m1, a1 || ap2);
@@ -183,6 +187,8 @@
       let first = '';
       days.forEach((d) => { const x = nextDow(from, d, false); if (!first || x < first) first = x; });
       out.date = first;
+      // "until December 1" said after that date means next year's.
+      if (until && until < first) { const y = addD(until, 0).slice(0, 4); const nx = (+y + 1) + until.slice(4); until = nx >= first ? nx : ''; }
       out.rep = { days: days.slice().sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7)), until: count ? '' : until, count, interval };
     } else if (fixedDate) out.date = fixedDate;
     else if (days.length) {

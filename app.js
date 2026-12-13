@@ -324,13 +324,14 @@ function oneForm(id,date){
   const e=S.events.find(x=>x.id===id);if(!e)return;const o=(e.ovr||{})[date]||{};
   const dsel=(n,v,def)=>`<select name="${n}"><option value="">Same as usual${def?' ('+esc(drv(def))+')':''}</option>${S.drivers.map(d=>`<option value="${esc(d.id)}" ${v===d.id?'selected':''}>${esc(d.name)}</option>`).join('')}</select>`;
   openDlg(`<h2>Change ${esc(fmtShort(date))} only</h2><p class="sub">${esc(e.title)}. The rest of the series stays as it is. Leave a box as it is to keep the usual.</p>
-  <form class="form" data-form="one" data-id="${esc(id)}" data-date="${esc(date)}">
+  <form class="form" data-form="one" novalidate data-id="${esc(id)}" data-date="${esc(date)}">
   <label>Date<input type="date" name="date" value="${esc(o.date||date)}" required></label><span></span>
   <label>Starts<input type="time" name="start" value="${esc(o.start||e.start)}"></label>
   <label>Ends<input type="time" name="end" value="${esc(o.end||e.end)}"></label>
   <label class="full">Where<input name="place" value="${esc(o.place||e.place)}"></label>
   ${S.drivers.length?`<label>Drops off${dsel('drop',o.drop,e.drop)}</label><label>Picks up${dsel('pick',o.pick,e.pick)}</label>`:''}
   <label class="full">Note for this date<input name="note" value="${esc(o.note||'')}" placeholder="Makeup class, room 204"></label>
+  <div class="full note warn ferr" role="alert" hidden></div>
   <div class="full row"><button class="btn pri">Save this date</button><button type="button" class="btn" data-act="close">Cancel</button></div></form>`);
 }
 
@@ -399,7 +400,9 @@ function parseICS(txt){
 }
 
 /* ---------- events ---------- */
-let toastT;function toast(m){const t=document.getElementById('toast');t.textContent=m;t.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>t.hidden=true,2600)}
+let toastT;function toast(m){const t=document.getElementById('toast');
+  // An open dialog covers the page, so the toast moves inside it to stay visible.
+  const host=dlg.open?dlg:document.body;if(t.parentNode!==host)host.appendChild(t);t.textContent=m;t.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>t.hidden=true,2600)}
 function go(t){tab=t;try{if(location.hash!=='#'+t)history.pushState(null,'','#'+t)}catch(e){}render();window.scrollTo(0,0)}
 addEventListener('hashchange',()=>{const h=location.hash.slice(1);if(TABS.some(t=>t[0]===h)&&h!==tab){tab=h;closeDlg();render();window.scrollTo(0,0)}});
 dlg.addEventListener('click',ev=>{if(ev.target===dlg)closeDlg()});
@@ -460,13 +463,14 @@ document.addEventListener('submit',ev=>{
     const nd=g('date');if(nd&&nd!==orig)o.date=nd;
     if(g('start')&&g('start')!==e.start)o.start=g('start');
     if(g('end')&&g('end')!==e.end)o.end=g('end');
-    const st=o.start||e.start,en=o.end||e.end;if(st&&en&&en<=st){toast('End time is before the start time');return}
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(nd||orig)){formErr(f,'Pick a date');return}
+    const st=o.start||e.start,en=o.end||e.end;if(st&&en&&en<=st){formErr(f,'End time is before the start time');return}
     if(g('place')!==e.place&&g('place'))o.place=g('place');
     if(g('drop'))o.drop=g('drop');if(g('pick'))o.pick=g('pick');if(g('note'))o.note=g('note').slice(0,200);
     e.ovr=e.ovr||{};if(Object.keys(o).length)e.ovr[orig]=o;else delete e.ovr[orig];
     save();closeDlg();render();toast(Object.keys(o).length?'Changed '+fmtShort(orig)+' only':'No change, still the usual');return
   }
-  if(k==='event'){try{saveEventForm(f,fd)}catch(err){console.error(err);formErr(f,'Could not save: '+(err&&err.message||err)+'. Please send a screenshot of this.')}return}
+  if(k==='event'){const n=S.events.length;try{saveEventForm(f,fd)}catch(err){console.error(err);if(S.events.length>n||!dlg.open){try{render()}catch(x){}toast('Saved, but the screen had trouble updating. Pull down or reopen the app.')}else formErr(f,'Could not save: '+(err&&err.message||err)+'. Please send a screenshot of this.')}return}
 });
 // Shows a problem right above the Save button (and as a toast), so it can't be missed on a phone.
 function formErr(f,msg){const b=f.querySelector('.ferr');if(b){b.textContent=msg;b.hidden=false;b.scrollIntoView({block:'nearest'})}toast(msg)}
@@ -482,7 +486,7 @@ function saveEventForm(f,fd){
     const err=m=>formErr(f,m);
     if(!e.title){err('Give the event a name');return}
     if(!/^\d{4}-\d{2}-\d{2}$/.test(date)){err('Pick a date');return}
-    if(S.kids.length&&!e.kids.length){err('Tick who it\'s for');return}
+    if(S.kids.length&&!e.kids.length&&(!old||(old.kids||[]).length)){err('Tick who it\'s for');return}
     if(!repeat&&days.length){err('Tick "Repeats weekly" to use the days, or untick them');return}
     if(!repeat&&e.endDate&&e.endDate<date){err('Last day is before the date');return}
     if(e.endDate===date)e.endDate='';
@@ -692,7 +696,7 @@ async function onPhotoFile(file){
   try{await photoPut(meta,full);photos.unshift(meta);try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}}
   catch(e){photoBusy='';photoErr='Could not save the photo on this phone ('+(e&&e.name||'storage')+'). Delete a few old photos and try again.';return render()}
   if(!gKey()){photoBusy='';render();return toast('Photo saved. Add a Gemini key to read its dates.')}
-  await readPhoto(meta,full);
+  photoBusy='';await readPhoto(meta,full);
 }
 async function readPhoto(meta,blob){
   if(tab!=='photos')go('photos');
