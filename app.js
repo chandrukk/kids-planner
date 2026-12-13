@@ -227,7 +227,7 @@ function vLunch(){
 function vForm(e,pre){
   const x=e||pre||{title:'',kids:filter.size?[...filter]:S.kids.length===1?[S.kids[0].id]:[],program:'',cat:'class',date:todayS(),endDate:'',start:'',end:'',place:'',notes:'',rep:null};
   const r=x.rep||{days:[],until:'',count:0,interval:1};
-  return `<form class="form" data-form="event" data-id="${esc(e?e.id:'')}"${pre?' data-voice="1"':''}>
+  return `<form class="form" data-form="event" novalidate data-id="${esc(e?e.id:'')}"${pre?' data-voice="1"':''}>
   ${e||pre?'':'<h2 class="full">Add an event</h2>'}
   <label class="full">What<input name="title" required value="${esc(x.title)}" placeholder="RSM math class"></label>
   <div class="full"><div style="font-size:14px;font-weight:600;margin-bottom:6px">For</div><div class="days">${S.kids.map(k=>`<label><input type="checkbox" name="kids" value="${esc(k.id)}" ${x.kids.includes(k.id)?'checked':''}><span class="dot" style="background:${esc(k.color)}"></span>${esc(k.name)}</label>`).join('')||'<span class="sub">Add kids on the Family tab</span>'}</div></div>
@@ -245,6 +245,7 @@ function vForm(e,pre){
   <div class="full"><label>What to bring<textarea name="bring" style="min-height:70px" placeholder="One per line, like calculator">${esc((x.bring||[]).join('\n'))}</textarea></label>${bringChips(x)}</div>
   ${S.drivers.length?`<label>Drops off<select name="drop"><option value="">Not set</option>${S.drivers.map(d=>`<option value="${esc(d.id)}" ${x.drop===d.id?'selected':''}>${esc(d.name)}</option>`).join('')}</select></label><label>Picks up<select name="pick"><option value="">Not set</option>${S.drivers.map(d=>`<option value="${esc(d.id)}" ${x.pick===d.id?'selected':''}>${esc(d.name)}</option>`).join('')}</select></label>`:`<p class="full sub">Add drivers on the Family tab to say who drops off and picks up.</p>`}
   <label class="full">Notes<textarea name="notes" style="min-height:80px" placeholder="Room 204">${esc(x.notes)}</textarea></label>
+  <div class="full note warn ferr" role="alert" hidden></div>
   <div class="full row"><button class="btn pri">${e?'Save changes':pre?'Looks good, save':'Add event'}</button>${pre&&pre.more?'<button type="button" class="btn" data-act="vskip">Skip this one</button>':''}${e||pre?'<button type="button" class="btn" data-act="close">Cancel</button>':''}</div></form>`;
 }
 function bringChips(x){const sg=KPFamily.suggestBring(x.title,x.cat,x.bring);return `<div class="row bsug" data-bsug>${sg.length?'<span class="sub">Ideas:</span>'+sg.map(b=>`<button type="button" class="chip" data-addbring="${esc(b)}">+ ${esc(b)}</button>`).join(''):''}</div>`}
@@ -465,25 +466,38 @@ document.addEventListener('submit',ev=>{
     e.ovr=e.ovr||{};if(Object.keys(o).length)e.ovr[orig]=o;else delete e.ovr[orig];
     save();closeDlg();render();toast(Object.keys(o).length?'Changed '+fmtShort(orig)+' only':'No change, still the usual');return
   }
-  if(k==='event'){
+  if(k==='event'){try{saveEventForm(f,fd)}catch(err){console.error(err);formErr(f,'Could not save: '+(err&&err.message||err)+'. Please send a screenshot of this.')}return}
+});
+// Shows a problem right above the Save button (and as a toast), so it can't be missed on a phone.
+function formErr(f,msg){const b=f.querySelector('.ferr');if(b){b.textContent=msg;b.hidden=false;b.scrollIntoView({block:'nearest'})}toast(msg)}
+// The voice check note says what's still missing, and goes away once it's filled in.
+function voiceMiss(f){const n=document.getElementById('vmiss');if(!n||!f||!f.dataset.voice)return;const m=[];if(S.kids.length&&!f.querySelector('input[name=kids]:checked'))m.push('which kid');if(!f.querySelector('[name=start]').value)m.push('the time');n.textContent=m.length?"I didn't catch "+m.join(' or ')+'. Fill it in below.':'';n.hidden=!m.length}
+document.addEventListener('change',ev=>{const f=ev.target.closest&&ev.target.closest('form[data-form=event]');if(!f)return;voiceMiss(f);const b=f.querySelector('.ferr');if(b)b.hidden=true});
+function saveEventForm(f,fd){
+  {
     const id=f.dataset.id,old=S.events.find(x=>x.id===id);
     const days=fd.getAll('days').map(Number),repeat=fd.get('repeat')==='on';
     const date=String(fd.get('date'));
     const e={id:id||uid(),title:String(fd.get('title')).trim(),kids:fd.getAll('kids').map(String),program:String(fd.get('program')||''),cat:String(fd.get('cat')),date,endDate:String(fd.get('endDate')||''),start:String(fd.get('start')||''),end:String(fd.get('end')||''),place:String(fd.get('place')||'').trim(),notes:String(fd.get('notes')||'').trim(),rep:null,skip:old?old.skip||[]:[],bring:KPFamily.parseBring(fd.get('bring')),got:old?old.got||{}:{},drop:String(fd.get('drop')||''),pick:String(fd.get('pick')||''),ovr:old&&old.ovr?old.ovr:{}};
-    if(!e.title){toast('Give the event a name');return}
-    if(!repeat&&days.length){toast('Tick "Repeats weekly" to use the days, or untick them');return}
-    if(!repeat&&e.endDate&&e.endDate<date){toast('Last day is before the date');return}
+    const err=m=>formErr(f,m);
+    if(!e.title){err('Give the event a name');return}
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(date)){err('Pick a date');return}
+    if(S.kids.length&&!e.kids.length){err('Tick who it\'s for');return}
+    if(!repeat&&days.length){err('Tick "Repeats weekly" to use the days, or untick them');return}
+    if(!repeat&&e.endDate&&e.endDate<date){err('Last day is before the date');return}
     if(e.endDate===date)e.endDate='';
     if(repeat){e.rep={days:days.length?days:[pd(date).getDay()],until:String(fd.get('until')||''),count:parseInt(fd.get('count'),10)||0,interval:Math.max(1,parseInt(fd.get('interval'),10)||1)};
-      if(e.rep.until&&e.rep.until<date){toast('"Until" is before the start date');return}
-      if(e.rep.until&&e.rep.count){toast('Use either "Until" or a number of sessions, not both');return}e.endDate='';let i=0;while(!e.rep.days.includes(pd(e.date).getDay())&&i<7){e.date=addD(e.date,1);i++}}
-    if(e.end&&e.start&&e.end<=e.start){toast('End time is before the start time');return}
-    if(!e.rep)delete e.ovr;else if(old&&old.rep&&(old.date!==e.date||old.rep.days.join()!==e.rep.days.join()||(old.rep.interval||1)!==e.rep.interval)){const n=Object.keys(e.ovr).length;if(n){e.ovr={};toast('The days changed, so '+n+' one-date change'+(n>1?'s were':' was')+' cleared')}}
+      if(e.rep.until&&e.rep.until<date){err('"Until" is before the start date');return}
+      if(e.rep.until&&e.rep.count){err('Use either "Until" or a number of sessions, not both');return}e.endDate='';let i=0;while(!e.rep.days.includes(pd(e.date).getDay())&&i<7){e.date=addD(e.date,1);i++}}
+    if(e.end&&e.start&&e.end<=e.start){err('End time is before the start time');return}
+    if(!e.rep)delete e.ovr;else if(old&&old.rep&&(old.date!==e.date||old.rep.days.join()!==e.rep.days.join()||(old.rep.interval||1)!==e.rep.interval)){const n=Object.keys(e.ovr).length;if(n){e.ovr={};err('The days changed, so '+n+' one-date change'+(n>1?'s were':' was')+' cleared')}}
     if(old)Object.assign(old,e);else S.events.push(e);
-    save();closeDlg();toast(old?'Saved':'Event added');
+    // If the kid filter would hide the new event, show everyone so it doesn't look lost.
+    if(filter.size&&!e.kids.some(k=>filter.has(k)))filter.clear();
+    save();closeDlg();toast(old?'Saved':'Added '+e.title+', '+fmtShort(e.date)+(e.rep?', weekly':''));
     if(!old){weekStart=mon(e.date);go('week');if(f.dataset.voice&&voiceQ.length)showNextVoice()}else render();
   }
-});
+}
 document.addEventListener('change',ev=>{
   const t=ev.target,d=t.dataset;
   if(d.lunch!=null){const wk=S.lunch[lunchWeek]=S.lunch[lunchWeek]||{};const arr=wk[d.lunch]=wk[d.lunch]||['','','','',''];const v=t.value.trim();arr[+d.w]=v;if(v&&!S.fav.includes(v))S.fav.push(v);save();const g=document.getElementById('groc');if(g)g.outerHTML=vGrocery();return}
@@ -590,7 +604,7 @@ function showNextVoice(){
   const i=voiceTotal-voiceQ.length;
   const pre={title:r.title,kids:r.kids,program:r.program,cat:r.cat,date:r.date,endDate:'',start:r.start,end:r.end,place:'',notes:'',rep:r.rep,more:voiceQ.length>0};
   const miss=r.missing.map(m=>m==='kid'?'which kid':'the time').join(' or ');
-  openDlg(`<h2>Check and save${voiceTotal>1?` <span class="sub">(${i} of ${voiceTotal})</span>`:''}</h2><p class="sub heard">Heard: "${esc(r.heard)}"</p>${miss?`<div class="note warn">I didn't catch ${miss}. Fill it in below.</div>`:''}${r.rep?`<p class="sub">Weekly on ${esc(r.rep.days.map(d=>WD[d]).join(' and '))}, starting ${esc(fmtShort(r.date))}.</p>`:''}${vForm(null,pre)}`);
+  openDlg(`<h2>Check and save${voiceTotal>1?` <span class="sub">(${i} of ${voiceTotal})</span>`:''}</h2><p class="sub heard">Heard: "${esc(r.heard)}"</p><div class="note warn" id="vmiss"${miss?'':' hidden'}>${miss?`I didn't catch ${miss}. Fill it in below.`:''}</div>${r.rep?`<p class="sub">Weekly on ${esc(r.rep.days.map(d=>WD[d]).join(' and '))}, starting ${esc(fmtShort(r.date))}.</p>`:''}${vForm(null,pre)}`);
 }
 /* ---------- photo import and photo library ---------- */
 // Photos live on this phone only, in IndexedDB: 'meta' holds the tag, date and a small thumbnail, 'full' holds the readable photo.
