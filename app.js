@@ -1,6 +1,6 @@
 {
 const TZ='America/New_York';
-const APP_VERSION='2026-12-13 (v9)';
+const APP_VERSION='2026-12-21 (v10)';
 const CATS={class:'Class',exam:'Exam or contest',sport:'Sport',school:'School',meeting:'Meeting or event',appt:'Appointment',deadline:'Deadline',break:'No class or break',other:'Other'};
 const LEAD_DEF={class:[60],exam:[1440,60],sport:[60],school:[1440],meeting:[1440],appt:[1440,60],deadline:[2880],break:[],other:[60]};
 const COLORS=['#e4572e','#2e86ab','#3bb273','#8e44ad','#f2a541','#d81159'];
@@ -111,6 +111,8 @@ const bringLeft=(e,d)=>(e.bring||[]).filter(b=>!((e.got||{})[d]||[]).includes(b)
 const needsDriver=e=>!!(e.start&&(e.kids||[]).length&&['class','sport','exam','appt','meeting'].includes(e.cat));
 function driveTxt(e){const a=drv(e.drop),b=drv(e.pick);if(!a&&!b)return S.drivers.length&&needsDriver(e)?'No driver yet':'';if(a&&a===b)return a+' drives';return [a&&a+' drops',b&&b+' picks up'].filter(Boolean).join(', ')}
 const leadFor=c=>(own(S.lead,c)&&Array.isArray(S.lead[c]))?S.lead[c]:(own(LEAD_DEF,c)?LEAD_DEF[c]:[60]);
+// Programs whose name (or its first word, like RSM) is written in a pasted email. A school email that never says RSM stays out of RSM.
+function progsIn(txt){const t=String(txt||'');return S.programs.filter(p=>{const n=String(p.name||'').trim();if(!n)return false;const w=n.split(/\s+/)[0].replace(/[^A-Za-z0-9]+$/,'');const alt=[n,w.length>=3?w:''].filter(Boolean).map(x=>x.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'));return new RegExp('\\b(?:'+alt.join('|')+')\\b','i').test(t)})}
 function blockedDates(){
   const m={};
   S.events.filter(e=>e.cat==='break'&&e.program).forEach(e=>{let d=e.date;const end=e.endDate&&e.endDate>e.date?e.endDate:e.date;let n=0;while(d<=end&&n<120){(m[e.program]=m[e.program]||new Set()).add(d);d=addD(d,1);n++}});
@@ -171,7 +173,12 @@ function gcal(e,date){
 }
 
 /* ---------- render ---------- */
+// The phone keeps the app paused for days, so when the date has moved on, Week, Month and Lunch go back to the current week.
+let viewDay=todayS();
+function rollDay(){const t=todayS();if(t===viewDay)return false;viewDay=t;weekStart=mon(t);lunchWeek=mon(t);monthCur=t.slice(0,7);monthSel=t;return true}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&rollDay()&&!dlg.open)safeRender()});
 function render(){
+  rollDay();
   document.getElementById('today').textContent=fmtDay(todayS());
   document.getElementById('kidchips').innerHTML=S.kids.length>1?S.kids.map(k=>`<button class="chip" data-k="${esc(k.id)}" aria-pressed="${filter.has(k.id)}"><span class="dot" style="background:${esc(k.color)}"></span>${esc(k.name)}</button>`).join(''):'';
   const tabs=TABS.filter(t=>canEdit||!['add','import','photos'].includes(t[0]));
@@ -462,8 +469,8 @@ document.addEventListener('click',ev=>{
   if(a==='vstop'){try{rec&&rec.stop()}catch(e){}return}
   if(a==='vread')return readVoice();
   if(a==='vskip')return voiceQ.length?showNextVoice():closeDlg();
-  if(a==='parse'){const txt=pasteText=document.getElementById('paste').value;importProg=document.getElementById('impprog').value;if(aiSrc!=='photo'){photoRows=[];photoInfo=null;photoErr='';aiSrc=''}importRows=parsePaste(txt);if(!importProg&&S.programs.length===1&&importRows.some(r=>r.cat==='break'||/rsm/i.test(S.programs[0].name)))importProg=S.programs[0].id;render();if(!importRows.length)toast('No dated lines found. Lines should start like "November 5:"');return}
-  if(a==='aitext'){const txt=pasteText=document.getElementById('paste').value;importProg=document.getElementById('impprog').value;if(!txt.trim())return toast('Paste the email first');if(!S.kids.length)return toast('Add your kids on the Family tab first');if(photoBusy)return;
+  if(a==='parse'){const txt=pasteText=document.getElementById('paste').value;importProg=document.getElementById('impprog').value;if(aiSrc!=='photo'){photoRows=[];photoInfo=null;photoErr='';aiSrc=''}importRows=parsePaste(txt);if(!importProg){const m=progsIn(txt);if(m.length===1)importProg=m[0].id}render();if(!importRows.length)toast('No dated lines found. Lines should start like "November 5:"');return}
+  if(a==='aitext'){const txt=pasteText=document.getElementById('paste').value;importProg=document.getElementById('impprog').value;if(!importProg){const m=progsIn(txt);if(m.length===1)importProg=m[0].id}if(!txt.trim())return toast('Paste the email first');if(!S.kids.length)return toast('Add your kids on the Family tab first');if(photoBusy)return;
     const ks=forKids(impFor);return readAI('text',{tag:'Pasted email',text:txt,kids:ks.length?ks:S.kids.map(k=>k.id),program:importProg,schoolCal:false},()=>KPPhoto.readText(txt,gKey(),{today:todayS()},localStorage))}
   if(a==='pastecb'){if(!navigator.clipboard||!navigator.clipboard.readText){document.getElementById('paste').focus();return toast('Tap and hold in the box, then Paste')}navigator.clipboard.readText().then(t=>{if(!t||!t.trim())return toast('Nothing copied yet. Copy the email text first.');pasteText=t;render()}).catch(()=>{const p=document.getElementById('paste');if(p)p.focus();toast('Tap and hold in the box, then Paste')});return}
   if(a==='pasteclr'){pasteText='';importRows=[];if(aiSrc!=='photo'){photoRows=[];photoInfo=null;photoErr='';aiSrc=''}return render()}
