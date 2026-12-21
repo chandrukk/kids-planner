@@ -261,12 +261,28 @@
       const re = new RegExp('\\s(?:and|,)\\s+(?:then\\s+)?(?=(?:' + names.join('|') + ")(?:'s)?\\s+(?:has|have|got|is|will|goes|needs)\\b)", 'i');
       parts = parts.flatMap((p) => p.split(re));
     }
+    // "Boo and Pooh have swim": a part that is only kid names belongs with the next part, so it stays one event for both.
+    const allNames = ctx.kids.flatMap(namesOf).map(reEsc).map((n) => n.replace(/\\? /g, '[\\s-]*'));
+    if (allNames.length) {
+      const onlyNames = new RegExp('^(?:\\s|,|\\band\\b|(?:' + allNames.join('|') + ")(?:'s)?)*$", 'i');
+      for (let i = parts.length - 2; i >= 0; i--) if (parts[i] && parts[i].trim() && onlyNames.test(parts[i])) { parts.splice(i, 2, parts[i].trim() + ' and ' + (parts[i + 1] || '').trim()); }
+    }
+    // "Saturday 2 to 4 and Sunday 3 to 5": two days, each with its own time, are two events.
+    // "Mondays and Wednesdays 6 to 7" has one time for both days, so it stays one weekly event.
+    const DAYWORD = '(?:(?:on |this |next |coming )?(?:sun|mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?)days?|(?:on )?(?:the )?' + MRE.replace(/\((?!\?)/g, '(?:') + '\\.? \\d{1,2}(?:st|nd|rd|th)?)';
+    const TIMEISH = '(?:\\d{1,2}(?::\\d{2})? ?(?:am|pm|a\\.m\\.|p\\.m\\.)|\\d{1,2}:\\d{2}|\\d{1,2} ?(?:-|–|to|till|until) ?\\d{1,2}|(?:at|from) \\d{1,2})';
+    const daySplit = new RegExp('(?<=\\b' + DAYWORD + '\\b.*' + TIMEISH + '.*?)\\s+(?:and|,)\\s+(?:then\\s+)?(?=' + DAYWORD + '\\b.*' + TIMEISH + ')', 'i');
+    const cont = new Set();
+    parts = parts.flatMap((p) => { const bits = String(p || '').split(daySplit); return bits.map((b, j) => { if (j > 0) cont.add(b); return b; }); });
     const res = [];
     let lastKids = [];
     for (const p of parts) {
       if (!p || !p.trim()) continue;
       const r = parseClause(p, ctx);
       if (!r.useful) continue;
+      // The second day of "Saturday 2 to 4 and Sunday 3 to 5" carries on the first one's activity.
+      const prev = res[res.length - 1];
+      if (cont.has(p) && prev && (r.title === 'Class' || !r.title)) { r.title = prev.title; r.cat = prev.cat; r.program = r.program || prev.program; r.place = r.place || prev.place; }
       if (!r.kids.length && lastKids.length) { r.kids = lastKids.slice(); r.missing = r.missing.filter((x) => x !== 'kid'); }
       if (!r.kids.length && ctx.kids.length === 1) { r.kids = [ctx.kids[0].id]; r.missing = r.missing.filter((x) => x !== 'kid'); }
       lastKids = r.kids;
