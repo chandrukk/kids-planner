@@ -1,6 +1,6 @@
 {
 const TZ='America/New_York';
-const APP_VERSION='2026-12-22 (v11)';
+const APP_VERSION='2026-12-22 (v12)';
 const CATS={class:'Class',exam:'Exam or contest',sport:'Sport',school:'School',meeting:'Meeting or event',appt:'Appointment',deadline:'Deadline',break:'No class or break',other:'Other'};
 const LEAD_DEF={class:[60],exam:[1440,60],sport:[60],school:[1440],meeting:[1440],appt:[1440,60],deadline:[2880],break:[],other:[60]};
 const COLORS=['#e4572e','#2e86ab','#3bb273','#8e44ad','#f2a541','#d81159'];
@@ -186,6 +186,8 @@ function render(){
   document.getElementById('tabs').innerHTML=tabs.map(t=>`<button data-tab="${t[0]}" ${t[0]===tab?'aria-current="page"':''}>${t[1]}</button>`).join('');
   let h='';
   if(loadErr)h+=`<div class="note warn">${esc(loadErr)}</div>`;
+  // A sharing problem that won't fix itself (like an expired token) shows on every tab, not just Family.
+  if(SY&&syncErr&&syncStuck&&tab!=='family')h+=`<div class="note warn" role="alert">${esc(SY.role==='edit'?'Sharing stopped: changes are not reaching the other phone or the Kids calendar. ':'This phone can\'t get updates from the other phone. ')}${esc(syncErr)} <button class="btn sm" data-go="family">Fix it in Family</button></div>`;
   if(loaded&&!S.kids.length&&canEdit&&tab!=='family')h+=`<div class="panel"><h2>Start by adding your kids</h2><p class="sub">Give each kid a colour and grade. Grades let the app match newsletter dates like "Gr 4-9" to the right kid.</p><div class="row"><button class="btn pri" data-go="family">Add kids</button></div></div>`;
   h+=({today:vToday,week:vWeek,month:vMonth,lunch:vLunch,add:()=>voicePromo()+vForm(null),import:vImport,photos:vPhotos,family:vFamily}[tab])();
   document.getElementById('main').innerHTML=h;
@@ -510,7 +512,7 @@ function formErr(f,msg){const b=f.querySelector('.ferr');if(b){b.textContent=msg
 // The voice check note says what's still missing, and goes away once it's filled in.
 function voiceMiss(f){const n=document.getElementById('vmiss');if(!n||!f||!f.dataset.voice)return;const m=[];if(S.kids.length&&!f.querySelector('input[name=kids]:checked'))m.push('which kid');if(!f.querySelector('[name=start]').value)m.push('the time');n.textContent=m.length?"I didn't catch "+m.join(' or ')+'. Fill it in below.':'';n.hidden=!m.length;
   document.querySelectorAll('[data-vwho]').forEach(b=>{const c=f.querySelector(`input[name=kids][value="${CSS.escape(b.dataset.vwho)}"]`);b.setAttribute('aria-pressed',c&&c.checked?'true':'false')})}
-document.addEventListener('change',ev=>{const f=ev.target.closest&&ev.target.closest('form[data-form=event]');if(!f)return;voiceMiss(f);const b=f.querySelector('.ferr');if(b)b.hidden=true});
+document.addEventListener('change',ev=>{const f=ev.target.closest&&ev.target.closest('form[data-form=event]');if(!f)return;delete f.dataset.clearok;voiceMiss(f);const b=f.querySelector('.ferr');if(b)b.hidden=true});
 function saveEventForm(f,fd){
   {
     const id=f.dataset.id,old=S.events.find(x=>x.id===id);
@@ -528,11 +530,15 @@ function saveEventForm(f,fd){
       if(e.rep.until&&e.rep.until<date){err('"Until" is before the start date');return}
       if(e.rep.until&&e.rep.count){err('Use either "Until" or a number of sessions, not both');return}e.endDate='';let i=0;while(!e.rep.days.includes(pd(e.date).getDay())&&i<7){e.date=addD(e.date,1);i++}}
     if(e.end&&e.start&&e.end<=e.start){err('End time is before the start time');return}
-    if(!e.rep)delete e.ovr;else if(old&&old.rep&&(old.date!==e.date||old.rep.days.join()!==e.rep.days.join()||(old.rep.interval||1)!==e.rep.interval)){const n=Object.keys(e.ovr).length;if(n){e.ovr={};err('The days changed, so '+n+' one-date change'+(n>1?'s were':' was')+' cleared')}}
+    let cleared=0;
+    if(!e.rep)delete e.ovr;else if(old&&old.rep&&(old.date!==e.date||old.rep.days.join()!==e.rep.days.join()||(old.rep.interval||1)!==e.rep.interval)){const n=Object.keys(e.ovr).length;if(n){
+      // One-date changes belong to the old days, so they go. Ask first: Save once shows the warning, Save again goes ahead.
+      if(f.dataset.clearok!=='1'){f.dataset.clearok='1';err('Changing the days or first date removes '+n+' one-date change'+(n>1?'s':'')+' in this series. Tap Save again to go ahead, or Cancel.');return}
+      e.ovr={};cleared=n}}
     if(old)Object.assign(old,e);else S.events.push(e);
     // If the kid filter would hide the new event, show everyone so it doesn't look lost.
     if(filter.size&&!e.kids.some(k=>filter.has(k)))filter.clear();
-    save();closeDlg();toast(old?'Saved':'Added '+e.title+', '+fmtShort(e.date)+(e.rep?', weekly':''));
+    save();closeDlg();toast(old?(cleared?'Saved. '+cleared+' one-date change'+(cleared>1?'s':'')+' removed':'Saved'):'Added '+e.title+', '+fmtShort(e.date)+(e.rep?', weekly':''));
     if(!old){weekStart=mon(e.date);go('week');if(f.dataset.voice&&voiceQ.length)showNextVoice()}else render();
   }
 }
@@ -858,7 +864,11 @@ function feedICS(){
 
 /* ---------- sharing between phones (B1) ---------- */
 const SYK='kidsplanner-sync';
-let SY=null,syncBusy=false,syncErr='',syncAt=0,pushTimer=null,lastPull=0;
+let SY=null,syncBusy=false,syncErr='',syncStuck=false,syncAt=0,pushTimer=null,lastPull=0;
+// Offline and rate limits retry by themselves; anything else needs the person (new token, new join code).
+// Redraw after a sync: on Family always; elsewhere only when the sharing warning appears or goes, and never while typing.
+let syncShown=false;function syncShow(){const now=!!(syncErr&&syncStuck);if(dlg.open)return;if(tab==='family'||(now!==syncShown&&!(document.activeElement&&document.activeElement.matches('input,textarea,select')))){syncShown=now;safeRender()}}
+function syncFail(e){syncErr=KPSync.why(e);syncStuck=!(e&&(e.message==='offline'||e.message==='rate-limit'))}
 try{SY=JSON.parse(localStorage.getItem(SYK)||'null')}catch(e){SY=null}
 if(SY&&!(SY.gist&&SY.key))SY=null;
 if(SY&&SY.role==='view')canEdit=false;
@@ -876,8 +886,8 @@ async function syncPull(force){
     if((r.env.rev||0)>(SY.rev||0)||(!canEdit&&(r.env.rev||0)!==(SY.rev||0))){const obj=await KPSync.open(r.env,SY.key);if(!canEdit||!(dirty||pushTimer||SY.pending)){SY.rev=r.env.rev||0;sySave();applyRemote(obj)}}
     else if(canEdit&&(!r.hasFeed||Date.now()-Date.parse(r.env.at||0)>20*3600e3))schedulePush(0);
     syncErr='';syncAt=Date.now();
-  }catch(e){syncErr=KPSync.why(e)}
-  syncBusy=false;if(tab==='family'&&!dlg.open)safeRender();
+  }catch(e){syncFail(e)}
+  syncBusy=false;syncShow();
 }
 function schedulePush(ms){if(!SY||SY.role!=='edit')return;if(!SY.pending){SY.pending=true;sySave()}clearTimeout(pushTimer);pushTimer=setTimeout(syncPush,ms==null?2500:ms)}
 async function syncPush(){
@@ -897,8 +907,8 @@ async function syncPush(){
     const p=await GH.push(SY.token,SY.gist,env,feedICS());
     SY.rev=S.rev;SY.pending=false;if(p.owner)SY.owner=p.owner;sySave();try{localStorage.setItem('kidsplanner',JSON.stringify(S))}catch(e){}
     syncErr='';syncAt=Date.now();
-  }catch(e){syncErr=KPSync.why(e);if(e&&e.message==='offline'||e&&e.message==='rate-limit')schedulePush(5*60e3)}
-  syncBusy=false;if(tab==='family'&&!dlg.open)safeRender();
+  }catch(e){syncFail(e);if(!syncStuck)schedulePush(5*60e3)}
+  syncBusy=false;syncShow();
 }
 async function syncStart(token){
   token=String(token||'').trim();

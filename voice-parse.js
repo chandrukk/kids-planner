@@ -267,11 +267,11 @@
       const onlyNames = new RegExp('^(?:\\s|,|\\band\\b|(?:' + allNames.join('|') + ")(?:'s)?)*$", 'i');
       for (let i = parts.length - 2; i >= 0; i--) if (parts[i] && parts[i].trim() && onlyNames.test(parts[i])) { parts.splice(i, 2, parts[i].trim() + ' and ' + (parts[i + 1] || '').trim()); }
     }
-    // "Saturday 2 to 4 and Sunday 3 to 5": two days, each with its own time, are two events.
+    // "Saturday 2 to 4 and Sunday 3 to 5" or "piano Monday 5 to 6 and swim Wednesday 6 to 7": two days, each with its own time, are two events.
     // "Mondays and Wednesdays 6 to 7" has one time for both days, so it stays one weekly event.
     const DAYWORD = '(?:(?:on |this |next |coming )?(?:sun|mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?)days?|(?:on )?(?:the )?' + MRE.replace(/\((?!\?)/g, '(?:') + '\\.? \\d{1,2}(?:st|nd|rd|th)?)';
     const TIMEISH = '(?:\\d{1,2}(?::\\d{2})? ?(?:am|pm|a\\.m\\.|p\\.m\\.)|\\d{1,2}:\\d{2}|\\d{1,2} ?(?:-|–|to|till|until) ?\\d{1,2}|(?:at|from) \\d{1,2})';
-    const daySplit = new RegExp('(?<=\\b' + DAYWORD + '\\b.*' + TIMEISH + '.*?)\\s+(?:and|,)\\s+(?:then\\s+)?(?=' + DAYWORD + '\\b.*' + TIMEISH + ')', 'i');
+    const daySplit = new RegExp('(?<=\\b' + DAYWORD + '\\b.*' + TIMEISH + '.*?)\\s*(?:,\\s*)?(?:\\band|,)\\s+(?:then\\s+)?(?=(?:[a-z]+\\s+){0,3}?' + DAYWORD + '\\b.*' + TIMEISH + ')', 'i');
     const cont = new Set();
     parts = parts.flatMap((p) => { const bits = String(p || '').split(daySplit); return bits.map((b, j) => { if (j > 0) cont.add(b); return b; }); });
     const res = [];
