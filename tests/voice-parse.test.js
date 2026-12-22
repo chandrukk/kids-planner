@@ -45,6 +45,12 @@ check('Boo Boo and Pooh have no school on Friday', { kids: ['a', 'b'], title: 'N
 check('Pooh has swim Mondays and Wednesdays 6 to 7', { start: '18:00', end: '19:00', rep: { days: [1, 3], until: '', count: 0, interval: 1 } });
 check('Pooh has piano Monday and Tuesday at 6', { start: '18:00', rep: { days: [1, 2], until: '', count: 0, interval: 1 } });
 
+// Two activities, each on its own day with its own time, are two events (QA Dec 22)
+{ const r = V.parse('Pooh has piano Monday 5 to 6 and swim Wednesday 6 to 7', ctx);
+  assert.deepStrictEqual(r.map((x) => [x.title, x.kids, x.date, x.start, x.end, x.rep]), [['Piano', ['b'], '2026-12-07', '17:00', '18:00', null], ['Swim', ['b'], '2026-12-09', '18:00', '19:00', null]]); n++; }
+{ const r = V.parse('Boo Boo has RSM every Wednesday 5 to 7 and soccer practice every Saturday 9 to 10', ctx);
+  assert.deepStrictEqual(r.map((x) => [x.title, x.rep && x.rep.days, x.start]), [['RSM', [3], '17:00'], ['Soccer practice', [6], '09:00']]); n++; }
+
 const two = V.parse('Boo Boo has art class tomorrow at 5:30 and Pooh has chess on Friday 4 to 5', ctx);
 assert.strictEqual(two.length, 2); assert.deepStrictEqual(two.map((r) => r.kids[0]), ['a', 'b']); n++;
 assert.deepStrictEqual(one('has a class today at 5').missing, ['kid']); n++;
