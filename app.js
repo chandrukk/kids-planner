@@ -1,6 +1,6 @@
 {
 const TZ='America/New_York';
-const APP_VERSION='2026-12-21 (v10)';
+const APP_VERSION='2026-12-22 (v11)';
 const CATS={class:'Class',exam:'Exam or contest',sport:'Sport',school:'School',meeting:'Meeting or event',appt:'Appointment',deadline:'Deadline',break:'No class or break',other:'Other'};
 const LEAD_DEF={class:[60],exam:[1440,60],sport:[60],school:[1440],meeting:[1440],appt:[1440,60],deadline:[2880],break:[],other:[60]};
 const COLORS=['#e4572e','#2e86ab','#3bb273','#8e44ad','#f2a541','#d81159'];
@@ -48,7 +48,7 @@ function norm(x){
   if(typeof o.lunch!=='object'||!o.lunch)o.lunch={};
   if(typeof o.lead!=='object'||!o.lead)o.lead={};
   const D=/^\d{4}-\d{2}-\d{2}$/,T=/^\d{2}:\d{2}$/;
-  o.events=o.events.filter(e=>e&&typeof e==='object'&&D.test(e.date)).map(e=>Object.assign({},e,{endDate:D.test(e.endDate||'')?e.endDate:'',start:T.test(e.start||'')?e.start:'',end:T.test(e.end||'')?e.end:'',kids:Array.isArray(e.kids)?e.kids:[],skip:Array.isArray(e.skip)?e.skip.filter(x=>D.test(x)):[],rep:e.rep&&Array.isArray(e.rep.days)?{days:e.rep.days.map(Number).filter(x=>x>=0&&x<7),until:D.test(e.rep.until||'')?e.rep.until:'',count:+e.rep.count||0}:null}));
+  o.events=o.events.filter(e=>e&&typeof e==='object'&&D.test(e.date)).map(e=>Object.assign({},e,{endDate:D.test(e.endDate||'')?e.endDate:'',start:T.test(e.start||'')?e.start:'',end:T.test(e.end||'')?e.end:'',kids:Array.isArray(e.kids)?e.kids:[],skip:Array.isArray(e.skip)?e.skip.filter(x=>D.test(x)):[],rep:e.rep&&Array.isArray(e.rep.days)?{days:e.rep.days.map(Number).filter(x=>x>=0&&x<7),until:D.test(e.rep.until||'')?e.rep.until:'',count:+e.rep.count||0,interval:e.rep.interval}:null}));
   o.events=o.events.map(e=>Object.assign(e,{id:String(e.id||uid()),title:String(e.title??''),cat:own(CATS,e.cat)?e.cat:'other',program:typeof e.program==='string'?e.program:'',place:String(e.place??''),notes:String(e.notes??''),kids:e.kids.map(String)}));
   o.events.forEach(e=>{if(e.rep){e.rep.interval=Math.max(1,Math.min(8,parseInt(e.rep.interval,10)||1));if(!e.rep.days.length)e.rep=null}});
   if(!Array.isArray(o.drivers))o.drivers=[];o.drivers=o.drivers.filter(d=>d&&typeof d==='object'&&d.id).map(d=>({id:String(d.id),name:String(d.name??'Driver').slice(0,40)}));
