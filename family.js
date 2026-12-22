@@ -118,31 +118,37 @@
     return s;
   }
   // items: [{ date, ...line fields, cat }] already without skipped dates, sorted by date and time.
-  function morning(items, date, fmt, lunch) {
+  // hw: homework due that day or the next, [{ date, text }]; late: homework that is overdue, [text].
+  function morning(items, date, fmt, lunch, hw, late) {
     const today = items.filter((x) => x.date === date);
     const L = ['Kids today, ' + fmt.day(date)];
     if (!today.length) L.push('Nothing planned.');
     today.forEach((x) => L.push('- ' + line(x, fmt)));
     (lunch || []).forEach((l) => L.push('Lunch: ' + l));
+    const due = (d) => (hw || []).filter((x) => x.date === d).map((x) => x.text).join('; ');
+    if (late && late.length) L.push('Homework overdue: ' + late.join('; '));
+    if (due(date)) L.push('Homework due today: ' + due(date));
+    if (due(addDays(date, 1))) L.push('Homework due tomorrow: ' + due(addDays(date, 1)));
     const big = items.filter((x) => x.date > date && x.date <= addDays(date, 7) && ['exam', 'deadline', 'school', 'break', 'meeting'].includes(x.cat)).slice(0, 4);
     if (big.length) L.push('Coming up: ' + big.map((x) => x.title + ' ' + fmt.short(x.date)).join('; '));
     return L.join('\n');
   }
-  function week(items, start, fmt) {
+  function week(items, start, fmt, hw) {
     const end = addDays(start, 6);
     const wk = items.filter((x) => x.date >= start && x.date <= end);
     const L = ['Kids this week, ' + fmt.short(start) + ' to ' + fmt.short(end)];
     const big = wk.filter((x) => ['exam', 'deadline', 'school', 'break', 'meeting'].includes(x.cat));
     if (big.length) L.push('Big ones: ' + big.map((x) => x.title + ' ' + fmt.short(x.date)).join('; '));
     for (let i = 0; i < 7; i++) {
-      const d = addDays(start, i), day = wk.filter((x) => x.date === d);
-      if (!day.length) continue;
+      const d = addDays(start, i), day = wk.filter((x) => x.date === d), due = (hw || []).filter((x) => x.date === d);
+      if (!day.length && !due.length) continue;
       L.push('', fmt.day(d));
       day.forEach((x) => L.push('- ' + line(x, fmt)));
+      if (due.length) L.push('- Homework due: ' + due.map((x) => x.text).join('; '));
     }
     const open = wk.filter((x) => x.needsDriver && !x.drop && !x.pick).length;
     if (open) L.push('', open + ' drive' + (open > 1 ? 's have' : ' has') + ' no driver yet.');
-    if (!wk.length) L.push('Nothing planned.');
+    if (!wk.length && !(hw || []).length) L.push('Nothing planned.');
     return L.join('\n');
   }
   function driveList(items) {

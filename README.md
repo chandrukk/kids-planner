@@ -10,7 +10,9 @@ A private family planner for the kids' classes, exams, school dates and weekly l
 | --- | --- |
 | Today | Today and tomorrow with times, a colour per kid, clash warnings, the day's lunch, and the next two weeks of exams, school dates and deadlines |
 | Week and Month | Every class and event by day, a kid filter, and "No class" days shown struck through |
-| Voice | Tap the blue mic and say it, like "Boo has RSM every Wednesday 5 to 7" or "Pooh has a class today 6:30 to 8:30". The app fills in kid, date, times and weekly days, and you check and fix it before saving. Nothing is sent anywhere: Safari turns speech into text, and simple rules on the phone read it |
+| Homework | A list per kid of what's due: overdue, today, tomorrow, the next 7 days and later. Tick it off when it's done. Homework can repeat every week (like RSM, leaving out the program's "No class" dates), and it shows under each day in Week and Month, on Today, and in the summaries. From a class, **Add homework for the next class** fills in the due date |
+| Scores | Exam results and progress notes per kid and test (CML, MOEMS, RSM...), with the latest, average and best, a line chart of the trend, and what changed since last time. Results with different totals are compared as percentages. Exams from the planner that still need a score are listed. Scores are never put in the calendar feed |
+| Voice | Tap the blue mic and say it, like "Boo has RSM every Wednesday 5 to 7" or "Pooh has a class today 6:30 to 8:30". The app fills in kid, date, times and weekly days, and you check and fix it before saving. It also takes homework ("Boo has math homework due Friday") and scores ("Boo got 24 out of 30 on CML"). Nothing is sent anywhere: Safari turns speech into text, and simple rules on the phone read it |
 | Add | One-off events and weekly series (until a date or for a number of sessions), grouped under programs such as RSM |
 | Import | Paste any email or newsletter (RSM, school, coach) and Google Gemini finds the dates, times and weekly classes; without a key, or if Gemini fails, a quick reader takes lines that start with a date. Pick the Edison district calendar **PDF** and Gemini reads the holidays, closings and early dismissals for every kid. A school .ics file works too. Grade tags like "Gr 4-9" go to the right kid, past and duplicate dates are left out, and you review everything before it is saved |
 | Photos | Take or pick a photo of a school calendar or a flyer (RSM, Scholars...), say which kid it's for, and Google Gemini reads every date. School holidays and early dismissals go to every kid. You check and fix each date, remove any you don't want, then save them all. Each photo stays in a tagged photo library on the phone (School calendar, RSM flyer...) so you can look at it again later |
@@ -67,6 +69,7 @@ node tests/photo-read.test.js
 node tests/family.test.js
 node tests/sync.test.js
 node tests/lunch.test.js
+node tests/study.test.js
 ```
 
 ## Files
@@ -76,6 +79,7 @@ node tests/lunch.test.js
 - `voice-parse.js`: reads a spoken sentence into draft events (kid, date, times, weekly days, until or number of sessions)
 - `photo-read.js`: builds the Gemini request for a photo and turns its answer into draft events (dates, times, weekly classes, whole-school dates)
 - `family.js`: one-date changes to a series, what-to-bring lists and ideas, pick-up times, and the morning and week summaries
+- `study.js`: homework due dates, score trends and their chart, and reading a spoken score
 - `sync.js`: encryption and the GitHub gist calls for sharing between phones
 - `app.js`: data model, recurrence and skip rules, views, newsletter and .ics import, iPhone Calendar (.ics) export, backup
 - `styles.css`: phone-first layout, light and dark mode

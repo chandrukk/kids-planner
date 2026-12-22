@@ -37,6 +37,11 @@ const items = [
   { date: '2026-12-11', title: 'CML exam', start: '', kids: ['Boo'], bring: [], cat: 'exam' },
   { date: '2026-12-12', title: 'Swim', start: '09:00', kids: ['Pooh'], bring: [], cat: 'sport', needsDriver: true },
 ];
+// homework in the summaries
+const hwl = [{ date: '2026-12-09', text: 'Essay (Boo)' }, { date: '2026-12-10', text: 'Spelling (Pooh)' }];
+const hm = F.morning([], '2026-12-09', fmt, [], hwl, ['Poster (Boo)']);
+eq(hm.split('\n').slice(2), ['Homework overdue: Poster (Boo)', 'Homework due today: Essay (Boo)', 'Homework due tomorrow: Spelling (Pooh)'], 'homework in the morning summary');
+eq(F.week([], '2026-12-07', fmt, hwl).split('\n').slice(2), ['Day 2026-12-09', '- Homework due: Essay (Boo)', '', 'Day 2026-12-10', '- Homework due: Spelling (Pooh)'], 'homework in the week');
 const am = F.morning(items, '2026-12-09', fmt, ['Boo: pasta']);
 assert.ok(am.startsWith('Kids today, Day 2026-12-09')); n++;
 assert.ok(am.includes('- 17:00 to 19:00: RSM (Boo) at RSM Edison. Bring Calculator. Dad drops off. Mom picks up')); n++;

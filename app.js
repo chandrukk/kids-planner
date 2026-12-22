@@ -1,12 +1,12 @@
 {
 const TZ='America/New_York';
-const APP_VERSION='2026-12-22 (v12)';
+const APP_VERSION='2026-12-22 (v13)';
 const CATS={class:'Class',exam:'Exam or contest',sport:'Sport',school:'School',meeting:'Meeting or event',appt:'Appointment',deadline:'Deadline',break:'No class or break',other:'Other'};
 const LEAD_DEF={class:[60],exam:[1440,60],sport:[60],school:[1440],meeting:[1440],appt:[1440,60],deadline:[2880],break:[],other:[60]};
 const COLORS=['#e4572e','#2e86ab','#3bb273','#8e44ad','#f2a541','#d81159'];
 const WD=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
 const MONTHS=['january','february','march','april','may','june','july','august','september','october','november','december'];
-const TABS=[['today','Today'],['week','Week'],['month','Month'],['lunch','Lunch'],['add','Add'],['import','Import'],['photos','Photos'],['family','Family']];
+const TABS=[['today','Today'],['week','Week'],['month','Month'],['homework','Homework'],['scores','Scores'],['lunch','Lunch'],['add','Add'],['import','Import'],['photos','Photos'],['family','Family']];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid=()=>Math.random().toString(36).slice(2,10);
 const pad2=n=>String(n).padStart(2,'0');
@@ -21,7 +21,7 @@ const fmtT=t=>{if(!t)return '';let[h,m]=t.split(':').map(Number);const ap=h>=12?
 const toMin=t=>{const[h,m]=t.split(':').map(Number);return h*60+m};
 const leadTxt=m=>(m=+m||0)>=1440?(m/1440)+(m===1440?' day':' days'):m>=60?(m/60)+(m===60?' hour':' hours'):m+' min';
 
-let S={v:1,kids:[],programs:[],events:[],lunch:{},fav:[],lunchItems:{},lead:{},drivers:[],pickLead:15,digest:{morning:'07:00',sunday:'18:00'},rev:0};
+let S={v:1,kids:[],programs:[],events:[],homework:[],scores:[],lunch:{},fav:[],lunchItems:{},lead:{},drivers:[],pickLead:15,digest:{morning:'07:00',sunday:'18:00'},rev:0};
 let canEdit=true,db=null,ref=null,mode='local',loaded=false,ready=false,loadErr='';
 let tab='today',filter=new Set(),weekStart=mon(todayS()),monthCur=todayS().slice(0,7),monthSel=todayS(),lunchWeek=mon(todayS());
 let importRows=[],importProg='',pasteText='',impFor='both',aiSrc='';
@@ -60,6 +60,7 @@ function norm(x){
   o.programs=o.programs.filter(p=>p&&typeof p==='object'&&p.id).map(p=>({id:String(p.id),name:String(p.name??'Program')}));
   o.fav=o.fav.filter(f=>typeof f==='string'&&f.trim());
   o.lunchItems=KPLunch.cleanCustom(o.lunchItems);
+  o.homework=KPStudy.cleanHomework(o.homework);o.scores=KPStudy.cleanScores(o.scores);
   const L={};Object.entries(o.lunch).forEach(([w,v])=>{if(/^\d{4}-\d{2}-\d{2}$/.test(w)&&v&&typeof v==='object'){L[w]={};Object.entries(v).forEach(([k,a])=>{if(Array.isArray(a))L[w][k]=[0,1,2,3,4].map(i=>typeof a[i]==='string'?a[i]:'')})}});o.lunch=L;
   const LD={};Object.entries(o.lead).forEach(([c,a])=>{if(own(CATS,c)&&Array.isArray(a))LD[c]=a.map(Number).filter(n=>Number.isFinite(n)&&n>0&&n<=43200)});o.lead=LD;
   o.kids=o.kids.filter(k=>k&&typeof k==='object'&&k.id).map(k=>Object.assign({},k,{id:String(k.id),name:String(k.name??'Kid'),grade:String(k.grade??''),school:String(k.school??''),color:/^#[0-9a-f]{6}$/i.test(k.color||'')?k.color:'#888888'}));
@@ -189,9 +190,9 @@ function render(){
   // A sharing problem that won't fix itself (like an expired token) shows on every tab, not just Family.
   if(SY&&syncErr&&syncStuck&&tab!=='family')h+=`<div class="note warn" role="alert">${esc(SY.role==='edit'?'Sharing stopped: changes are not reaching the other phone or the Kids calendar. ':'This phone can\'t get updates from the other phone. ')}${esc(syncErr)} <button class="btn sm" data-go="family">Fix it in Family</button></div>`;
   if(loaded&&!S.kids.length&&canEdit&&tab!=='family')h+=`<div class="panel"><h2>Start by adding your kids</h2><p class="sub">Give each kid a colour and grade. Grades let the app match newsletter dates like "Gr 4-9" to the right kid.</p><div class="row"><button class="btn pri" data-go="family">Add kids</button></div></div>`;
-  h+=({today:vToday,week:vWeek,month:vMonth,lunch:vLunch,add:()=>voicePromo()+vForm(null),import:vImport,photos:vPhotos,family:vFamily}[tab])();
+  h+=({today:vToday,week:vWeek,month:vMonth,homework:vHomework,scores:vScores,lunch:vLunch,add:()=>voicePromo()+vForm(null),import:vImport,photos:vPhotos,family:vFamily}[tab])();
   document.getElementById('main').innerHTML=h;
-  const fab=document.getElementById('fab');if(fab)fab.hidden=!(canEdit&&S.kids.length&&['today','week','month'].includes(tab));
+  const fab=document.getElementById('fab');if(fab)fab.hidden=!(canEdit&&S.kids.length&&['today','week','month','homework','scores'].includes(tab));
 }
 function itemHTML(o,showDate){
   const e=o.e,ks=(e.kids||[]).filter(kid);
@@ -212,6 +213,8 @@ function itemHTML(o,showDate){
   return `<button class="item${o.off?' off':''}" data-ev="${esc(e.id)}" data-date="${esc(o.orig||o.date)}"><span class="t">${time}</span><span class="bar">${bar}</span><span><span class="ti">${esc(e.title)}</span><span class="me">${meta}${tags.join('')}</span></span></button>`;
 }
 function dayList(d,list){const arr=list.filter(o=>o.date===d);return arr.length?arr.map(o=>itemHTML(o)).join(''):'<div class="empty">Nothing planned</div>'}
+// A day's events with the homework due that day under them.
+function dayBlock(d,list,off){const hw=hwDay(d,off);return hw&&!list.some(o=>o.date===d)?hw:`<div class="list">${dayList(d,list)}</div>`+hw}
 function lunchLine(d){const wk=mon(d),w=(pd(d).getDay()+6)%7;if(w>4)return '';const L=S.lunch[wk]||{};const ks=S.kids.filter(k=>!filter.size||filter.has(k.id));const parts=ks.map(k=>L[k.id]&&L[k.id][w]?`<span><span class="dot" style="background:${esc(k.color)}"></span> ${esc(k.name)}: ${esc(L[k.id][w])}</span>`:'').filter(Boolean);return parts.length?`<div class="me" style="font-size:14px;color:var(--mute);display:flex;flex-wrap:wrap;gap:6px 14px">Lunch ${parts.join('')}</div>`:''}
 function vToday(){
   const t=todayS(),tm=addD(t,1),list=occ(t,addD(t,14));
@@ -219,6 +222,7 @@ function vToday(){
   const todays=list.filter(o=>o.date===t),left=todays.filter(o=>!o.off&&startDate(o).getTime()>Date.now()).length;
   return `<div class="cols"><div>
     <div class="sect"><div class="spread"><h2>Today</h2><span class="sub">${todays.filter(o=>!o.off).length} planned, ${left} still to come</span></div>${lunchLine(t)}<div class="list">${dayList(t,list)}</div></div>
+    ${hwToday()}
     <div class="sect"><h2>Tomorrow</h2>${lunchLine(tm)}<div class="list">${dayList(tm,list)}</div></div>
   </div><div>
     ${drivingToday(list,t)}
@@ -230,7 +234,8 @@ function vWeek(){
   const list=occ(weekStart,addD(weekStart,6)),t=todayS();let h=`<div class="spread"><h2>Week of ${esc(pd(weekStart).toLocaleDateString('en-US',{month:'long',day:'numeric'}))}</h2><div class="row"><button class="btn sm" data-wk="-7">Previous</button><button class="btn sm" data-wk="0">This week</button><button class="btn sm" data-wk="7">Next</button></div></div>`;
   let clashes=0;const tm=o=>{const s=toMin(o.e.start);return[s,o.e.end?toMin(o.e.end):s+60]};for(let i=0;i<list.length;i++)for(let j=i+1;j<list.length;j++){const a=list[i],b=list[j];if(a.date!==b.date||!a.e.start||!b.e.start||a.off||b.off)continue;const[as,ae]=tm(a),[bs,be]=tm(b);if(as<be&&bs<ae)clashes++}
   if(clashes)h+=`<div class="note warn" style="margin-top:12px">${clashes} clash${clashes>1?'es':''} this week. Check who is driving.</div>`;
-  for(let i=0;i<7;i++){const d=addD(weekStart,i);h+=`<div class="dayhead${d===t?' today':''}"><h3>${esc(fmtDay(d))}</h3></div>${lunchLine(d)}<div class="list">${dayList(d,list)}</div>`}
+  const off=hwOff();
+  for(let i=0;i<7;i++){const d=addD(weekStart,i);h+=`<div class="dayhead${d===t?' today':''}"><h3>${esc(fmtDay(d))}</h3></div>${lunchLine(d)}${dayBlock(d,list,off)}`}
   return h;
 }
 function vMonth(){
@@ -242,7 +247,7 @@ function vMonth(){
     const key=ds.find(o=>['exam','break','school','meeting'].includes(o.e.cat));
     g+=`<button data-md="${esc(d)}" class="${d.slice(0,7)!==monthCur?'out':''}${d===monthSel?' sel':''}${d===t?' tod':''}"><b>${pd(d).getDate()}</b><span class="ds">${dots}</span>${key?`<span class="mt">${esc(key.e.title)}</span>`:''}</button>`}
   g+='</div>';
-  return `<div class="spread" style="margin-bottom:12px"><h2>${esc(title)}</h2><div class="row"><button class="btn sm" data-mo="-1">Previous</button><button class="btn sm" data-mo="0">Today</button><button class="btn sm" data-mo="1">Next</button></div></div>${g}<div class="sect" style="margin-top:20px"><h3>${esc(fmtDay(monthSel))}</h3><div class="list">${dayList(monthSel,occ(monthSel,monthSel))}</div></div>`;
+  return `<div class="spread" style="margin-bottom:12px"><h2>${esc(title)}</h2><div class="row"><button class="btn sm" data-mo="-1">Previous</button><button class="btn sm" data-mo="0">Today</button><button class="btn sm" data-mo="1">Next</button></div></div>${g}<div class="sect" style="margin-top:20px"><h3>${esc(fmtDay(monthSel))}</h3>${dayBlock(monthSel,occ(monthSel,monthSel))}</div>`;
 }
 function vLunch(){
   const L=S.lunch[lunchWeek]||{};const ro=!canEdit;
@@ -319,7 +324,7 @@ function vFamily(){
   if(!ro){h+=`<div class="sect"><h2>Reminders</h2><p class="sub">How long before each type of event your phone alerts you, and when it shows as "Coming up" in the app. Alerts are set when you add events to iPhone Calendar, so change these first.</p><div class="scroll"><table><tbody>${Object.entries(CATS).filter(([k])=>k!=='break').map(([k,v])=>`<tr><td>${v}</td><td><select data-lead="${k}" aria-label="${v} reminder">${[[],[30],[60],[120],[1440],[1440,60],[2880],[10080]].map(a=>`<option value="${a.join(',')}" ${a.join(',')===leadFor(k).join(',')?'selected':''}>${a.length?a.map(leadTxt).join(' and ')+' before':'No reminder'}</option>`).join('')}</select></td></tr>`).join('')}</tbody></table></div></div>
   <div class="sect"><h2>iPhone Calendar</h2><p class="sub">Adds every upcoming event and series, with alerts and without the no-class dates. Make a shared calendar called "Kids" in the Calendar app, share it with your wife, and pick it when iPhone asks. Adding twice makes duplicates, so delete the old copies first if you add everything again.</p><div class="row"><button class="btn pri" data-act="icsall">Add everything to iPhone Calendar</button></div></div>
   ${vKey()}
-  <div class="sect"><h2>Backup</h2><p class="sub">Your planner is saved on this phone only. Photos are not in the backup file. Save a backup file now and then (to Files or iCloud Drive), and use it to move to a new phone. Restoring replaces what is here now, so it asks first.</p><div class="row"><button class="btn" data-act="export">Save backup file</button><label class="btn" style="flex-direction:row">Restore from file<input type="file" id="restore" accept=".json,application/json" hidden></label></div></div>`}
+  <div class="sect"><h2>Backup</h2><p class="sub">Your planner, with homework and scores, is saved on this phone only. Photos are not in the backup file. Save a backup file now and then (to Files or iCloud Drive), and use it to move to a new phone. Restoring replaces what is here now, so it asks first.</p><div class="row"><button class="btn" data-act="export">Save backup file</button><label class="btn" style="flex-direction:row">Restore from file<input type="file" id="restore" accept=".json,application/json" hidden></label></div></div>`}
   h+=`<p class="sub" style="margin-top:20px">App version ${APP_VERSION}</p>`;
   return h;
 }
@@ -349,6 +354,8 @@ function detail(id,date){
   <div class="row"><button class="btn pri" data-ics="${esc(e.id)}">Add to iPhone Calendar${rep?' (whole series)':''}</button>${rep?`<button class="btn" data-ics="${esc(e.id)}" data-only="${esc(date)}">Just this date</button>`:''}</div>
   <p class="sub">Alerts come with it: ${esc(leadFor(e.cat).length?leadFor(e.cat).map(leadTxt).join(' and ')+' before':'none for this type')}${e.start?'':' (8am for all-day dates)'}. Pick your shared family calendar when iPhone asks. <a href="${esc(gcal(base))}" target="_blank" rel="noopener">Use Google Calendar instead</a></p>`}
   ${e.photo&&photos.some(p=>p.id===e.photo)?`<div class="row"><button class="btn" data-pid="${esc(e.photo)}">See the photo it came from</button></div>`:''}
+  ${canEdit&&e.cat==='exam'&&shown<=todayS()&&ks?`<div class="row"><button class="btn" data-scev="${esc(base.id)}|${esc(date)}" data-sckid="${esc(e.kids.filter(kid).length===1?e.kids.filter(kid)[0]:'')}">Add the score</button></div>`:''}
+  ${canEdit&&e.cat==='class'&&ks?`<div class="row"><button class="btn" data-hwfor="${esc(base.id)}" data-hd="${esc(shown)}">Add homework for the next class</button></div>`:''}
   ${canEdit&&rep?`<div class="row"><button class="btn" data-one="${esc(e.id)}" data-date="${esc(date)}">Change this date only</button>${ov?`<button class="btn" data-unone="${esc(e.id)}" data-date="${esc(date)}">Undo the change</button>`:''}<button class="btn" data-skip="${esc(e.id)}" data-date="${esc(date)}">${skipped?'Restore this date':'Skip this date'}</button></div>`:''}
   ${canEdit?`<div class="row"><button class="btn" data-edit="${esc(e.id)}">Edit${rep?' whole series':''}</button><button class="btn bad" data-del="${esc(e.id)}">Delete${rep?' whole series':''}</button></div>`:''}
   <div class="row"><button class="btn" data-act="close">Close</button></div>`);
@@ -437,8 +444,10 @@ function parseICS(txt){
 let toastT;function toast(m){const t=document.getElementById('toast');
   // An open dialog covers the page, so the toast moves inside it to stay visible.
   const host=dlg.open?dlg:document.body;if(t.parentNode!==host)host.appendChild(t);t.textContent=m;t.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>t.hidden=true,2600)}
-function go(t){tab=t;try{if(location.hash!=='#'+t)history.pushState(null,'','#'+t)}catch(e){}render();window.scrollTo(0,0)}
-addEventListener('hashchange',()=>{const h=location.hash.slice(1);if(TABS.some(t=>t[0]===h)&&h!==tab){tab=h;closeDlg();render();window.scrollTo(0,0)}});
+// Keep the chosen tab in view: the row of tabs is wider than the phone.
+function showTab(){const n=document.getElementById('tabs'),b=n.querySelector('[aria-current]');if(b)n.scrollLeft=b.offsetLeft-n.offsetLeft-(n.clientWidth-b.offsetWidth)/2}
+function go(t){tab=t;try{if(location.hash!=='#'+t)history.pushState(null,'','#'+t)}catch(e){}render();showTab();window.scrollTo(0,0)}
+addEventListener('hashchange',()=>{const h=location.hash.slice(1);if(TABS.some(t=>t[0]===h)&&h!==tab){tab=h;closeDlg();render();showTab();window.scrollTo(0,0)}});
 dlg.addEventListener('click',ev=>{if(ev.target===dlg)closeDlg()});
 document.addEventListener('click',ev=>{
   const b=ev.target.closest('button,a');if(!b)return;const d=b.dataset;
@@ -457,7 +466,7 @@ document.addEventListener('click',ev=>{
   if(d.addbring!=null){const f=b.closest('form'),ta=f&&f.querySelector('[name=bring]');if(ta){const have=KPFamily.parseBring(ta.value);if(!have.some(x=>x.toLowerCase()===d.addbring.toLowerCase()))ta.value=[...have,d.addbring].join('\n');b.remove()}return}
   if(d.edit){const e=S.events.find(x=>x.id===d.edit);openDlg('<h2>Edit event</h2>'+vForm(e));return}
   if(d.del){if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='Tap again to delete';return}S.events=S.events.filter(x=>x.id!==d.del);save();closeDlg();render();return toast('Deleted')}
-  if(d.delkid){const only=S.events.filter(e=>e.kids&&e.kids.length===1&&e.kids[0]===d.delkid).length;if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent=only?`Tap again (deletes ${only} of their event${only>1?'s':''})`:'Tap again';return}S.kids=S.kids.filter(k=>k.id!==d.delkid);S.events=S.events.filter(e=>!(e.kids&&e.kids.length===1&&e.kids[0]===d.delkid));S.events.forEach(e=>e.kids=(e.kids||[]).filter(k=>k!==d.delkid));Object.values(S.lunch).forEach(w=>delete w[d.delkid]);filter.delete(d.delkid);save();return render()}
+  if(d.delkid){const only=S.events.filter(e=>e.kids&&e.kids.length===1&&e.kids[0]===d.delkid).length,study=S.homework.filter(h=>h.kid===d.delkid).length+S.scores.filter(x=>x.kid===d.delkid).length;if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent=only||study?`Tap again (deletes ${[only&&only+' of their event'+(only>1?'s':''),study&&study+' homework and score entr'+(study>1?'ies':'y')].filter(Boolean).join(' and ')})`:'Tap again';return}S.kids=S.kids.filter(k=>k.id!==d.delkid);S.homework=S.homework.filter(h=>h.kid!==d.delkid);S.scores=S.scores.filter(x=>x.kid!==d.delkid);S.events=S.events.filter(e=>!(e.kids&&e.kids.length===1&&e.kids[0]===d.delkid));S.events.forEach(e=>e.kids=(e.kids||[]).filter(k=>k!==d.delkid));Object.values(S.lunch).forEach(w=>delete w[d.delkid]);filter.delete(d.delkid);save();return render()}
   if(d.delprog){const used=S.events.filter(e=>e.program===d.delprog).length;if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent=used?`Tap again (${used} event${used>1?'s stay':' stays'}, but no-class dates stop skipping)`:'Tap again';return}S.programs=S.programs.filter(p=>p.id!==d.delprog);S.events.forEach(e=>{if(e.program===d.delprog)e.program=''});save();return render()}
   if(d.delfav!=null){S.fav.splice(+d.delfav,1);save();return render()}
   if(d.ifor!=null){impFor=d.ifor;return render()}
@@ -609,7 +618,7 @@ const voiceEx=()=>{const k=S.kids[0]?S.kids[0].name:'Sam',p=S.programs[0]?S.prog
 function voicePromo(){if(!S.kids.length)return '';return `<div class="panel voicep"><div class="spread"><div><h3>Rather say it?</h3><p class="sub">Tap and talk, like "${esc(voiceEx())}". You check everything before it's saved.</p></div><button class="btn pri" data-act="voice">${MIC} Say it</button></div></div>`}
 function openVoice(){
   voiceQ=[];
-  openDlg(`<h2>Say it</h2><p class="sub">Who, what, when. For example: "${esc(voiceEx())}", or "${esc(S.kids[1]?S.kids[1].name:S.kids[0].name)} has a class today 6:30 to 8:30".</p>
+  openDlg(`<h2>Say it</h2><p class="sub">Who, what, when. For example: "${esc(voiceEx())}", or "${esc(S.kids[1]?S.kids[1].name:S.kids[0].name)} has a class today 6:30 to 8:30". Homework and scores work too: "math homework due Friday", "got 24 out of 30 on CML".</p>
   <div class="vstat" id="vstat" role="status" aria-live="polite"></div>
   <textarea id="vtext" class="vtext" aria-label="What you said" placeholder="Your words show up here. You can also type, or tap the mic on your keyboard."></textarea>
   <div class="row"><button class="btn" id="vbtn" data-act="vlisten">${MIC} Listen</button><button class="btn pri" data-act="vread">Next: check it</button><button class="btn" data-act="close">Cancel</button></div>`);
@@ -639,13 +648,14 @@ function readVoice(){
   const ta=document.getElementById('vtext');if(!ta)return;const txt=ta.value.trim();
   if(!txt){vStatus('Say or type something first.',true);return}
   stopRec();
-  const rows=KPVoice.parse(txt,{kids:S.kids,programs:S.programs,today:todayS(),guessCat});
+  const rows=studyVoice(txt)||KPVoice.parse(txt,{kids:S.kids,programs:S.programs,today:todayS(),guessCat}).map(r=>KPStudy.isHomework(r.heard)&&!r.start?hwFromVoice(r):r);
   if(!rows.length){vStatus('I couldn\'t find a kid, day or time in that. Try "'+voiceEx()+'".',true);return}
   voiceQ=rows;voiceTotal=rows.length;showNextVoice();
 }
 function showNextVoice(){
   const r=voiceQ.shift();if(!r)return closeDlg();
   const i=voiceTotal-voiceQ.length;
+  if(r.kind)return studyCheck(r,i);
   const pre={title:r.title,kids:r.kids,program:r.program,cat:r.cat,date:r.date,endDate:'',start:r.start,end:r.end,place:'',notes:'',rep:r.rep,more:voiceQ.length>0};
   const miss=r.missing.map(m=>m==='kid'?'which kid':'the time').join(' or ');
   openDlg(`<h2>Check and save${voiceTotal>1?` <span class="sub">(${i} of ${voiceTotal})</span>`:''}</h2><p class="sub heard">Heard: "${esc(r.heard)}"</p><div class="note warn" id="vmiss"${miss?'':' hidden'}>${miss?`I didn't catch ${miss}. Fill it in below.`:''}</div>${r.missing.includes('kid')&&S.kids.length>1?`<div class="vwho" id="vwho"><div class="lbl">Who is it for? Tap one</div><div class="row">${S.kids.map(k=>`<button type="button" class="chip pick" data-vwho="${esc(k.id)}" aria-pressed="false"><span class="dot" style="background:${esc(k.color)}"></span>${esc(k.name)}</button>`).join('')}</div><p class="sub">Tip: if your phone spells a name differently, add that spelling under Family, "Also called".</p></div>`:''}${r.rep?`<p class="sub">Weekly on ${esc(r.rep.days.map(d=>WD[d]).join(' and '))}, starting ${esc(fmtShort(r.date))}.</p>`:''}${vForm(null,pre)}`);
@@ -817,8 +827,8 @@ function digestItems(from,to){const k=filter;filter=new Set();let l;try{l=occ(fr
   return l.filter(o=>!o.off&&(!o.multi||o.first)).map(o=>({date:o.date,title:o.e.title,start:o.e.start,end:o.e.end,kids:(o.e.kids||[]).map(x=>(kid(x)||{}).name).filter(Boolean),place:o.e.place,bring:o.e.bring||[],got:(o.e.got||{})[o.orig||o.date]||[],drop:drv(o.e.drop),pick:drv(o.e.pick),changed:!!o.e.changed,note:o.e.changed&&o.e.ovr&&o.e.ovr[o.orig]?o.e.ovr[o.orig].note||'':'',cat:o.e.cat,needsDriver:S.drivers.length>0&&needsDriver(o.e)}))}
 function lunchFor(d){const w=(pd(d).getDay()+6)%7;if(w>4)return [];const L=S.lunch[mon(d)]||{};return S.kids.map(k=>L[k.id]&&L[k.id][w]?k.name+': '+L[k.id][w]:'').filter(Boolean)}
 const digestWeek=()=>{const t=todayS(),wd=pd(t).getDay();return wd===0||wd===6?mon(addD(t,7-((wd+6)%7))):mon(t)};
-function morningText(d){return KPFamily.morning(digestItems(d,addD(d,8)),d,FMT,lunchFor(d))}
-function weekText(ws){return KPFamily.week(digestItems(ws,addD(ws,6)),ws,FMT)}
+function morningText(d){return KPFamily.morning(digestItems(d,addD(d,8)),d,FMT,lunchFor(d),hwItems(d,addD(d,1)),d===todayS()?KPStudy.overdue(S.homework,d,hwOff()).map(o=>o.h.title+(kid(o.h.kid)?' ('+kid(o.h.kid).name+')':'')):[])}
+function weekText(ws){return KPFamily.week(digestItems(ws,addD(ws,6)),ws,FMT,hwItems(ws,addD(ws,6)))}
 function showDigest(kind){
   const txt=kind==='week'?weekText(digestWeek()):morningText(todayS());
   openDlg(`<h2>${kind==='week'?'Week ahead':'Today\'s summary'}</h2><pre class="digest">${esc(txt)}</pre><div class="row">${navigator.share?'<button class="btn pri" data-act="dshare">Send it</button>':''}<button class="btn" data-act="dcopy">Copy</button><button class="btn" data-act="close">Close</button></div>${syncFeed()&&(S.digest.morning||S.digest.sunday)?`<p class="sub">This also arrives as an alert from the shared Kids calendar${S.digest.morning?' every morning at '+fmtT(S.digest.morning):''}${S.digest.sunday?(S.digest.morning?' and':'')+' on Sundays at '+fmtT(S.digest.sunday):''}.</p>`:''}`);
@@ -848,11 +858,11 @@ function vSummaries(){
 
 /* ---------- calendar feed (B4) ---------- */
 function summaryVevents(){
-  const t=todayS(),items=digestItems(t,addD(t,22)),L=[],stamp='DTSTAMP:'+new Date().toISOString().replace(/[-:]/g,'').slice(0,15)+'Z';
+  const t=todayS(),items=digestItems(t,addD(t,22)),hw=hwItems(t,addD(t,22)),L=[],stamp='DTSTAMP:'+new Date().toISOString().replace(/[-:]/g,'').slice(0,15)+'Z';
   const ev=(uid,d,tm,title,text)=>{const end=toMin(tm)+15;L.push('BEGIN:VEVENT','UID:'+uid+'@kids-planner',stamp,'SUMMARY:'+icsTxt(title),'DTSTART;TZID=America/New_York:'+d.replace(/-/g,'')+'T'+tm.replace(':','')+'00','DTEND;TZID=America/New_York:'+d.replace(/-/g,'')+'T'+pad2(Math.floor(end/60))+pad2(end%60)+'00','DESCRIPTION:'+icsTxt(text),'TRANSP:TRANSPARENT','BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:'+icsTxt(title),'TRIGGER:PT0M','END:VALARM','END:VEVENT')};
   for(let i=0;i<14;i++){const d=addD(t,i);
-    if(S.digest.morning){const day=items.filter(x=>x.date===d);if(day.length){const head=day.slice(0,3).map(x=>x.title+(x.start?' '+fmtT(x.start):'')).join(', ')+(day.length>3?' +'+(day.length-3):'');ev('am-'+d,d,S.digest.morning,'Kids today: '+head,morningText(d))}}
-    if(S.digest.sunday&&pd(d).getDay()===0){const ws=addD(d,1);ev('wk-'+d,d,S.digest.sunday,'Kids this week',KPFamily.week(items.filter(x=>x.date>=ws&&x.date<=addD(ws,6)),ws,FMT))}
+    if(S.digest.morning){const day=items.filter(x=>x.date===d);const due=hw.filter(x=>x.date===d||x.date===addD(d,1)).length;if(day.length||due){const head=day.slice(0,3).map(x=>x.title+(x.start?' '+fmtT(x.start):'')).join(', ')+(day.length>3?' +'+(day.length-3):'')+(due?(day.length?', ':'')+'homework due':'');ev('am-'+d,d,S.digest.morning,'Kids today: '+head,morningText(d))}}
+    if(S.digest.sunday&&pd(d).getDay()===0){const ws=addD(d,1);ev('wk-'+d,d,S.digest.sunday,'Kids this week',KPFamily.week(items.filter(x=>x.date>=ws&&x.date<=addD(ws,6)),ws,FMT,hw.filter(x=>x.date>=ws&&x.date<=addD(ws,6))))}
   }
   return L;
 }
@@ -900,6 +910,7 @@ async function syncPush(){
       // Another editing phone saved first: keep its planner, lay this phone's events on top by id, and keep a copy of this phone's version.
       const obj=norm(await KPSync.open(r.env,SY.key));try{localStorage.setItem('kidsplanner-conflict-'+Date.now(),JSON.stringify(S))}catch(e){}
       const byId=new Map(obj.events.map(e=>[e.id,e]));S.events.forEach(e=>byId.set(e.id,e));obj.events=[...byId.values()];
+      ['homework','scores'].forEach(k=>{const m=new Map(obj[k].map(x=>[x.id,x]));S[k].forEach(x=>m.set(x.id,x));obj[k]=[...m.values()]});
       S=norm(obj);SY.rev=r.env.rev;toast('Merged with changes from your other phone. Check your last change.');safeRender();
     }
     S.rev=(SY.rev||0)+1;
@@ -931,7 +942,7 @@ async function syncJoin(code,token){
   try{
     const r=await GH.pull(j.gist,token);const obj=await KPSync.open(r.env,j.key);
     syncBusy=false;
-    if(S.events.length&&!confirm('Replace the '+S.events.length+' events on this phone with the shared planner ('+(obj.events||[]).length+' events)?')){render();return}
+    if((S.events.length||S.homework.length||S.scores.length)&&!confirm('Replace the '+S.events.length+' events'+(S.homework.length||S.scores.length?', homework and scores':'')+' on this phone with the shared planner ('+(obj.events||[]).length+' events)?')){render();return}
     SY={gist:j.gist,key:j.key,token:token||'',role:token?'edit':'view',owner:r.owner||'',rev:r.env.rev||0};sySave();
     canEdit=SY.role==='edit';applyRemote(obj);syncAt=Date.now();syncErr='';toast(canEdit?'Joined. You can edit too.':'Joined. This phone shows the family planner.');
   }catch(e){syncErr=KPSync.why(e);toast(syncErr)}
@@ -1034,7 +1045,195 @@ async function askItems(b){
     Object.assign(S.lunchItems,got);if(n)save();render();toast(n?'Added what goes into '+n+' lunch'+(n>1?'es':'')+'. Tap Change to fix any.':'Gemini could not tell. Tap a lunch to say what\'s in it.');
   }catch(e){b.disabled=false;b.textContent='Ask Gemini';toast(e.message||'Gemini did not answer')}
 }
+/* ---------- homework (B9) ---------- */
+const subjList=()=>[...new Set([...S.programs.map(p=>p.name),...KPStudy.SUBJECTS,...S.homework.map(h=>h.subject).filter(Boolean)])];
+// Weekly homework that names a program takes its "No class" dates off, the same way its classes do.
+function hwOff(){const bl=blockedDates(),m={};S.programs.forEach(p=>{if(bl[p.id])m[KPStudy.key(p.name)]=bl[p.id]});return (h,d)=>{const s=m[KPStudy.key(h.subject)];return !!(s&&s.has(d))}}
+const hwShown=()=>S.homework.filter(h=>!filter.size||filter.has(h.kid));
+function hwRow(o,from){
+  const h=o.h,k=kid(h.kid),t=todayS(),late=!o.done&&o.date<t;
+  const when=o.date===t?'Due today':o.date===addD(t,1)?'Due tomorrow':(late?'Was due ':'Due ')+fmtShort(o.date);
+  return `<div class="hw${o.done?' done':''}" data-hwrow="${esc(h.id)}|${o.date}">${canEdit?`<label class="hwck"><input type="checkbox" data-hwdone="${esc(h.id)}" data-hd="${o.date}" ${o.done?'checked':''} aria-label="${esc(h.title)}${k?', '+esc(k.name):''}, done"></label>`:`<span class="hwck" aria-label="${o.done?'Done':'Not done'}">${o.done?'✓':'○'}</span>`}
+  <span class="bar"><i style="background:${esc(kidColor(h.kid))}"></i></span><button class="hwt" data-hw="${esc(h.id)}" data-hd="${o.date}"><span class="ti">${esc(h.title)}</span><span class="me">${k?`<span>${esc(k.name)}</span>`:''}${h.subject&&!KPStudy.key(h.title).includes(KPStudy.key(h.subject))?`<span>${esc(h.subject)}</span>`:''}${from==='day'?'<span>Homework due</span>':`<span class="${late?'late':''}">${esc(when)}</span>`}${h.rep?'<span class="tag">Weekly</span>':''}</span></button></div>`;
+}
+const hwRows=(a,from)=>`<div class="list">${a.map(o=>hwRow(o,from)).join('')}</div>`;
+// Homework due on one day, for the Week and Month tabs.
+function hwDay(d,off){const a=KPStudy.homeworkOn(hwShown(),d,d,off||hwOff());return a.length?hwRows(a,'day'):''}
+function hwToday(){
+  const t=todayS(),l=hwShown(),off=hwOff(),a=[...KPStudy.overdue(l,t,off),...KPStudy.homeworkOn(l,t,addD(t,1),off)];
+  if(!a.length)return '';
+  const left=a.filter(o=>!o.done).length;
+  return `<div class="sect" id="hwtoday"><div class="spread"><h2>Homework</h2><button class="btn sm" data-go="homework">See all</button></div><p class="sub">${left?left+' to finish, due by tomorrow':'All done through tomorrow'}</p>${hwRows(a)}</div>`;
+}
+function vHomework(){
+  const l=hwShown(),g=KPStudy.groups(l,todayS(),hwOff());
+  let h=`<div class="spread"><h2>Homework</h2>${canEdit&&S.kids.length?'<button class="btn pri" data-act="hwadd">Add homework</button>':''}</div>`;
+  if(!S.kids.length)return h+'<p class="sub" style="margin-top:12px">Add kids first.</p>';
+  if(!l.length)return h+`<div class="note" style="margin-top:14px">${canEdit?`Nothing here yet. Tap Add homework, or tap the mic and say "${esc(S.kids[0].name)} has math homework due Friday". Homework can repeat every week too, like RSM.`:'No homework yet.'}</div>`;
+  const sec=(t,a)=>a.length?`<div class="sect" style="margin:20px 0 0"><h3>${t} <span class="sub">${a.length}</span></h3>${hwRows(a)}</div>`:'';
+  const open=sec('Overdue',g.overdue)+sec('Due today',g.today)+sec('Due tomorrow',g.tomorrow)+sec('Next 7 days',g.week)+sec('Later',g.later);
+  h+=open||'<div class="note" style="margin-top:14px">All done. Nothing left to finish.</div>';
+  if(g.done.length)h+=`<details class="panel" id="hwold" style="margin-top:22px" ${hwDoneOpen?'open':''}><summary>Done in the last two weeks (${g.done.length})</summary>${hwRows(g.done)}</details>`;
+  return h;
+}
+let hwDoneOpen=false;document.addEventListener('toggle',ev=>{if(ev.target.id==='hwold')hwDoneOpen=ev.target.open},true);
+const kidTicks=on=>`<div class="full"><div class="lbl">For</div><div class="days">${S.kids.map(k=>`<label><input type="checkbox" name="kids" value="${esc(k.id)}" ${on.includes(k.id)?'checked':''}><span class="dot" style="background:${esc(k.color)}"></span>${esc(k.name)}</label>`).join('')}</div></div>`;
+const defKids=()=>filter.size?[...filter]:S.kids.length===1?[S.kids[0].id]:[];
+function hwForm(h,pre){
+  const x=h?Object.assign({},h,{kids:[h.kid]}):Object.assign({title:'',subject:'',kids:defKids(),due:addD(todayS(),1),rep:null,note:''},pre||{}),r=x.rep||{days:[],until:''};
+  return `<form class="form" data-form="hw" novalidate data-id="${esc(h?h.id:'')}"${pre&&pre.heard?' data-voice="1"':''}>
+  <label class="full">Homework<input name="title" value="${esc(x.title)}" placeholder="Worksheet pages 4 and 5"></label>
+  ${kidTicks(x.kids)}
+  <label>Subject or program<input name="subject" list="subjs" value="${esc(x.subject)}" placeholder="Math, or RSM"></label><datalist id="subjs">${subjList().map(s=>`<option value="${esc(s)}">`).join('')}</datalist>
+  <label>${x.rep?'First due date':'Due'}<input type="date" name="due" value="${esc(x.due)}"></label>
+  <div class="full panel"><label class="ck"><input type="checkbox" name="repeat" ${x.rep?'checked':''}> Repeats every week</label>
+    <div class="days">${[1,2,3,4,5,6,0].map(d=>`<label><input type="checkbox" name="days" value="${d}" ${r.days.includes(d)?'checked':''}>${WD[d]}</label>`).join('')}</div>
+    <label>Until<input type="date" name="until" value="${esc(r.until)}"></label><p class="sub">Pick a program above and its "No class" dates are left out.</p></div>
+  <label class="full">Notes<textarea name="note" style="min-height:70px" placeholder="Bring the graph paper">${esc(x.note)}</textarea></label>
+  <div class="full note warn ferr" role="alert" hidden></div>
+  <div class="full row"><button class="btn pri">${h?'Save changes':'Add homework'}</button>${pre&&pre.more?'<button type="button" class="btn" data-act="vskip">Skip this one</button>':''}<button type="button" class="btn" data-act="close">Cancel</button>${h?`<button type="button" class="btn bad" data-delhw="${esc(h.id)}">Delete${h.rep?' every week':''}</button>`:''}</div></form>`;
+}
+function hwDetail(id,date){
+  const h=S.homework.find(x=>x.id===id);if(!h)return;
+  if(canEdit)return openDlg('<h2>Edit homework</h2>'+hwForm(h));
+  openDlg(`<h2>${esc(h.title)}</h2><dl class="kv"><dt>Due</dt><dd>${esc(fmtDay(date))}</dd>${kid(h.kid)?`<dt>For</dt><dd>${esc(kid(h.kid).name)}</dd>`:''}${h.subject?`<dt>Subject</dt><dd>${esc(h.subject)}</dd>`:''}${h.rep?`<dt>Repeats</dt><dd>Every ${esc(h.rep.days.map(d=>WD[d]).join(', '))}${h.rep.until?' until '+esc(fmtShort(h.rep.until)):''}</dd>`:''}<dt>Status</dt><dd>${KPStudy.isDone(h,date)?'Done':'Not done yet'}</dd>${h.note?`<dt>Notes</dt><dd style="white-space:pre-wrap">${esc(h.note)}</dd>`:''}</dl><div class="row"><button class="btn" data-act="close">Close</button></div>`);
+}
+// Homework given in a class is due at the next class.
+function nextClass(e,date){const k=filter;filter=new Set();let l;try{l=occ(addD(date,1),addD(date,70))}finally{filter=k}const o=l.find(o=>o.e.id===e.id&&!o.off);return o?o.date:addD(date,7)}
+function saveHw(f,fd){
+  const old=S.homework.find(x=>x.id===f.dataset.id),g=n=>String(fd.get(n)||'').trim(),kids=fd.getAll('kids').map(String),repeat=fd.get('repeat')==='on';
+  let due=g('due');const title=g('title')||(g('subject')?g('subject')+' homework':''),picked=fd.getAll('days').map(Number);
+  if(!title)return formErr(f,'Say what the homework is');
+  if(!kids.length)return formErr(f,'Tick who it\'s for');
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(due))return formErr(f,'Pick the due date');
+  if(!repeat&&picked.length)return formErr(f,'Tick "Repeats every week" to use the days, or untick them');
+  let rep=null;
+  if(repeat){rep={days:picked.length?picked:[pd(due).getDay()],until:g('until')};let i=0;while(!rep.days.includes(pd(due).getDay())&&i<7){due=addD(due,1);i++}
+    if(rep.until&&rep.until<due)return formErr(f,'"Until" is before the first due date')}
+  const base={title,subject:g('subject'),due,rep,note:g('note')};
+  // Each kid gets their own copy, so they can be ticked off one by one.
+  const ks=old&&kids.includes(old.kid)?[old.kid,...kids.filter(k=>k!==old.kid)]:kids;
+  ks.forEach((k,i)=>{const o=i===0&&old,wasDone=o&&!o.rep&&o.done.includes(o.due);
+    const n=KPStudy.cleanHomework([Object.assign({id:o?o.id:uid(),kid:k,done:o?(o.rep&&rep?o.done:!rep&&wasDone?[due]:[]):[]},base)])[0];
+    if(o)Object.assign(o,n);else S.homework.push(n)});
+  if(filter.size&&!kids.some(k=>filter.has(k)))filter.clear();
+  save();closeDlg();toast(old?'Saved':'Added '+title+', due '+fmtShort(due)+(rep?', weekly':''));
+  if(old)render();else{go('homework');if(f.dataset.voice&&voiceQ.length)showNextVoice()}
+}
+// Lines for the morning summary and the Sunday digest. Only homework that isn't done yet.
+function hwItems(from,to){return KPStudy.homeworkOn(S.homework,from,to,hwOff()).filter(o=>!o.done).map(o=>({date:o.date,text:o.h.title+(kid(o.h.kid)?' ('+kid(o.h.kid).name+')':'')}))}
+
+/* ---------- exam scores (B10) ---------- */
+const examList=()=>[...new Map([...S.scores.map(s=>s.exam),...S.events.filter(e=>e.cat==='exam').map(e=>KPStudy.examOf(e.title).exam),'CML','MOEMS','RSM'].map(x=>[KPStudy.key(x),x]).reverse()).values()].reverse();
+const scTxt=s=>s.score==null?'No score':s.max?`${s.score} of ${s.max}`:String(s.score);
+const scPct=s=>s.score!=null&&s.max?Math.round(s.score/s.max*100)+'%':'';
+// Exams in the planner from the last 45 days that have no score for a kid yet.
+function scMissing(){
+  const t=todayS(),have=new Set(S.scores.map(s=>s.ev+'|'+s.kid)),out=[];
+  occ(addD(t,-45),t).filter(o=>o.e.cat==='exam'&&!o.off&&(!o.multi||o.first)).forEach(o=>(o.e.kids||[]).filter(k=>kid(k)&&(!filter.size||filter.has(k))).forEach(k=>{const ev=o.e.id+'|'+(o.orig||o.date);if(!have.has(ev+'|'+k))out.push({e:o.e,date:o.date,ev,kid:k})}));
+  return out.reverse();
+}
+function scRow(s){return `<button class="scr" data-sc="${esc(s.id)}"><span><b>${esc(s.label||fmtShort(s.date))}</b>${s.label?`<span class="sub"> ${dateLbl(s.date)}</span>`:s.date.slice(0,4)!==todayS().slice(0,4)?`<span class="sub"> ${s.date.slice(0,4)}</span>`:''}${s.note?`<span class="sub scn">${esc(s.note)}</span>`:''}</span><span class="num">${esc(scTxt(s))}${scPct(s)?`<small>${scPct(s)}</small>`:''}</span></button>`}
+const ptTxt=p=>`<b>${esc(scTxt(p.r))}${scPct(p.r)?' ('+scPct(p.r)+')':''}</b> ${esc(p.r.label?p.r.label+', ':'')}${dateLbl(p.date)}`;
+const trKey=g=>g.kid+'|'+KPStudy.key(g.exam);
+let trNow={},scOpen=new Set();document.addEventListener('toggle',ev=>{const k=ev.target.dataset&&ev.target.dataset.trall;if(k!=null)ev.target.open?scOpen.add(k):scOpen.delete(k)},true);
+function trCard(g){
+  const n=g.pts.length,k=kid(g.kid),v=x=>KPStudy.show(x,g.pct),id=trKey(g);trNow[id]=g;
+  const rows=g.rows.slice().reverse();
+  return `<div class="panel trc" data-tr="${esc(id)}"><div class="spread"><h3><span class="dot" style="background:${esc(k.color)}"></span> ${esc(g.exam)}</h3>${canEdit?`<button class="btn sm" data-scadd="${esc(id)}">Add result</button>`:''}</div>
+  ${n?`<div class="stats"><div><span class="sub">Latest</span><b>${v(g.latest)}</b></div>${n>1?`<div><span class="sub">Average</span><b>${v(g.average)}</b></div><div><span class="sub">Best</span><b>${v(g.best)}</b></div>`:''}</div>`:''}
+  <p class="trw">${esc(KPStudy.words(g))}</p>
+  ${n>1?KPStudy.chart(g,{color:k.color,label:k.name+', '+g.exam+': '+n+' results. '+KPStudy.words(g),date:d=>pd(d).toLocaleDateString('en-US',{month:'short',day:'numeric'})})+`<p class="sub trp" aria-live="polite">${ptTxt(g.pts[n-1])}</p>`:''}
+  ${g.left?`<p class="sub">${g.left} result${g.left>1?'s have':' has'} no total, so ${g.left>1?'they are':'it is'} not on the chart.</p>`:''}
+  ${rows.length>3?`<div class="list">${rows.slice(0,2).map(scRow).join('')}</div><details data-trall="${esc(id)}" ${scOpen.has(id)?'open':''}><summary>${rows.length-2} earlier results</summary><div class="list">${rows.slice(2).map(scRow).join('')}</div></details>`:`<div class="list">${rows.map(scRow).join('')}</div>`}</div>`;
+}
+function vScores(){
+  trNow={};
+  let h=`<div class="spread"><h2>Exam scores</h2>${canEdit&&S.kids.length?'<button class="btn pri" data-act="scadd">Add a score</button>':''}</div>`;
+  if(!S.kids.length)return h+'<p class="sub" style="margin-top:12px">Add kids first.</p>';
+  const miss=canEdit?scMissing():[],shown=S.scores.filter(s=>kid(s.kid)&&(!filter.size||filter.has(s.kid)));
+  if(miss.length)h+=`<div class="sect" style="margin:18px 0 0"><h3>Waiting for a score</h3><p class="sub">Exams from the last 45 days. Tap one when the result comes in.</p><div class="list">${miss.slice(0,6).map(m=>`<button class="scr" data-scev="${esc(m.ev)}" data-sckid="${esc(m.kid)}"><span><b>${esc(m.e.title)}</b><span class="sub scn">${esc(kid(m.kid).name)}, ${dateLbl(m.date)}</span></span><span class="num">Add</span></button>`).join('')}</div></div>`;
+  if(!shown.length)return h+`<div class="note" style="margin-top:14px">${canEdit?`No scores yet. Tap Add a score, or tap the mic and say "${esc(S.kids[0].name)} got 24 out of 30 on CML". With two or more results in the same test you see the trend.`:'No scores yet.'}</div>`;
+  const tr=KPStudy.trends(shown);
+  S.kids.forEach(k=>{const a=tr.filter(g=>g.kid===k.id);if(a.length)h+=`<div class="sect" style="margin:22px 0 0"><h3>${esc(k.name)}</h3><div class="trs">${a.map(trCard).join('')}</div></div>`});
+  return h;
+}
+function scForm(s,pre){
+  const x=s||Object.assign({kid:defKids()[0]||'',exam:'',label:'',date:todayS(),score:null,max:null,note:'',ev:''},pre||{});
+  return `<form class="form" data-form="score" novalidate data-id="${esc(s?s.id:'')}" data-ev-ref="${esc(x.ev)}"${pre&&pre.heard?' data-voice="1"':''}>
+  <div class="full"><div class="lbl">For</div><div class="days">${S.kids.map(k=>`<label><input type="radio" name="kid" value="${esc(k.id)}" ${x.kid===k.id?'checked':''}><span class="dot" style="background:${esc(k.color)}"></span>${esc(k.name)}</label>`).join('')}</div></div>
+  <label>Test or program<input name="exam" list="exams" value="${esc(x.exam)}" placeholder="CML, MOEMS or RSM"></label><datalist id="exams">${examList().map(e=>`<option value="${esc(e)}">`).join('')}</datalist>
+  <label>Which one<input name="label" value="${esc(x.label)}" placeholder="Round 2 (optional)"></label>
+  <div class="full pgrid"><label>Score<input name="score" inputmode="decimal" autocomplete="off" value="${x.score??''}" placeholder="24"></label><label>Out of<input name="max" inputmode="decimal" autocomplete="off" value="${x.max??''}" placeholder="30"></label></div>
+  <label>Date<input type="date" name="date" value="${esc(x.date)}"></label>
+  <label class="full">Progress note<textarea name="note" style="min-height:70px" placeholder="Needs more practice with fractions">${esc(x.note)}</textarea></label>
+  <p class="full sub">Use the same test name each time to see the trend. No score yet? Leave it empty and save just a note.</p>
+  <div class="full note warn ferr" role="alert" hidden></div>
+  <div class="full row"><button class="btn pri">${s?'Save changes':'Save'}</button>${pre&&pre.more?'<button type="button" class="btn" data-act="vskip">Skip this one</button>':''}<button type="button" class="btn" data-act="close">Cancel</button>${s?`<button type="button" class="btn bad" data-delsc="${esc(s.id)}">Delete</button>`:''}</div></form>`;
+}
+// The total from the last result in the same test, so it doesn't have to be typed again.
+const lastMax=(k,exam)=>{const a=S.scores.filter(s=>s.kid===k&&KPStudy.key(s.exam)===KPStudy.key(exam)&&s.max).sort((a,b)=>a.date<b.date?1:-1);return a.length?a[0].max:null};
+const addScore=pre=>openDlg('<h2>Add a score</h2>'+scForm(null,pre));
+function addScoreFor(ev,k){const[id,date]=ev.split('|'),b=S.events.find(e=>e.id===id);if(!b)return;const x=KPStudy.examOf(b.title);addScore({kid:k||'',exam:x.exam,label:x.label,date:(b.ovr&&b.ovr[date]&&b.ovr[date].date)||date,max:k?lastMax(k,x.exam):null,ev})}
+function saveScore(f,fd){
+  const old=S.scores.find(x=>x.id===f.dataset.id),g=n=>String(fd.get(n)||'').trim(),score=KPStudy.num(g('score')),max=KPStudy.num(g('max'));
+  if(!g('kid'))return formErr(f,'Tick who it\'s for');
+  if(!g('exam'))return formErr(f,'Say which test, like CML');
+  if(g('score')&&score==null)return formErr(f,'The score should be a number, like 24');
+  if(g('max')&&!(max>0))return formErr(f,'"Out of" should be a number above zero, like 30');
+  if(score==null&&!g('note'))return formErr(f,'Add a score or a note');
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(g('date')))return formErr(f,'Pick the date');
+  if(g('date')>todayS())return formErr(f,'That date hasn\'t happened yet');
+  if(score!=null&&max&&score>max&&f.dataset.over!=='1'){f.dataset.over='1';return formErr(f,'The score is more than the total. Fix it, or tap Save again if there was extra credit.')}
+  const n=KPStudy.cleanScores([{id:old?old.id:uid(),kid:g('kid'),exam:g('exam'),label:g('label'),date:g('date'),score,max,note:g('note'),ev:f.dataset.evRef||''}])[0];
+  if(old)Object.assign(old,n);else S.scores.push(n);
+  if(filter.size&&!filter.has(n.kid))filter.clear();
+  save();closeDlg();toast(old?'Saved':score==null?'Note added':'Added '+n.exam+', '+scTxt(n));
+  if(old)render();else{go('scores');if(f.dataset.voice&&voiceQ.length)showNextVoice()}
+}
+// Scores and homework in a spoken sentence. Anything else goes on to the event form as before.
+function studyVoice(txt){
+  const ctx={kids:S.kids,programs:S.programs,today:todayS(),guessCat},t=todayS();
+  const names='(?:'+S.kids.flatMap(k=>[k.name,...(k.aliases||[])]).map(x=>x.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('|')+')',bits=txt.split(new RegExp('[.;]\\s+|\\s*,?\\s+and\\s+(?='+names+'\\b.*\\d)','i')).filter(x=>x.trim());
+  const sc=bits.map(b=>({b,s:KPStudy.scoreFrom(b)}));
+  if(sc.length&&sc.every(x=>x.s))return sc.map(({b,s})=>{
+    const yd=/\byesterday\b/i.test(s.rest),r=KPVoice.parse(s.rest.replace(/\b(yesterday|last)\b/ig,' '),ctx)[0]||{kids:[],title:'',date:t};
+    const x=KPStudy.examOf(r.title==='Class'?'':r.title),same=S.scores.find(y=>KPStudy.key(y.exam)===KPStudy.key(x.exam));
+    return {kind:'score',heard:b.trim(),kid:r.kids[0]||'',exam:r.title&&r.title!=='Class'?(same?same.exam:x.exam):'',label:x.label,date:yd?addD(t,-1):KPStudy.pastDate(r.date||t,t),score:s.score,max:s.max}});
+  return null;
+}
+function hwFromVoice(r){
+  const p=prog(r.program);
+  return {kind:'hw',heard:r.heard,title:KPStudy.homeworkTitle(r.title),subject:p?p.name:KPStudy.subjectIn(r.title),kids:r.kids,due:r.date,rep:r.rep?{days:r.rep.days,until:r.rep.until||(r.rep.count?addD(r.date,7*(r.rep.count-1)):'')}:null};
+}
+function studyCheck(r,i){
+  const pre=Object.assign({},r,{more:voiceQ.length>0}),miss=r.kind==='hw'?!r.kids.length&&'which kid':[!r.kid&&'which kid',!r.exam&&'which test'].filter(Boolean).join(' or ');
+  openDlg(`<h2>Check and save${voiceTotal>1?` <span class="sub">(${i} of ${voiceTotal})</span>`:''}</h2><p class="sub heard">Heard: "${esc(r.heard)}"</p>${miss?`<div class="note warn">I didn't catch ${miss}. Fill it in below.</div>`:''}${r.kind==='hw'?hwForm(null,pre):scForm(null,pre)}`);
+}
+document.addEventListener('click',ev=>{
+  const b=ev.target.closest('button');if(!b)return;const d=b.dataset;
+  if(d.act==='hwadd')return openDlg('<h2>Add homework</h2>'+hwForm(null));
+  if(d.act==='scadd')return addScore();
+  if(d.hw)return hwDetail(d.hw,d.hd);
+  if(d.hwfor){const e=S.events.find(x=>x.id===d.hwfor);if(!e)return;const p=prog(e.program),n=p?p.name:e.title;return openDlg('<h2>Add homework</h2>'+hwForm(null,{title:n.split(/\s+/)[0]+' homework',subject:n,kids:(e.kids||[]).slice(),due:nextClass(e,d.hd)}))}
+  if(d.sc){if(!canEdit)return;const s=S.scores.find(x=>x.id===d.sc);if(s)openDlg('<h2>Edit result</h2>'+scForm(s));return}
+  if(d.scev)return addScoreFor(d.scev,d.sckid||'');
+  if(d.scadd){const g=trNow[d.scadd];if(g)addScore({kid:g.kid,exam:g.exam,max:lastMax(g.kid,g.exam)});return}
+  if(d.delhw||d.delsc){if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='Tap again to delete';return}if(d.delhw)S.homework=S.homework.filter(x=>x.id!==d.delhw);else S.scores=S.scores.filter(x=>x.id!==d.delsc);save();closeDlg();render();return toast('Deleted')}
+});
+document.addEventListener('submit',ev=>{const f=ev.target,k=f.dataset.form;if(k==='hw')return saveHw(f,new FormData(f));if(k==='score')return saveScore(f,new FormData(f))});
+document.addEventListener('change',ev=>{const t=ev.target,d=t.dataset;
+  if(d.hwdone){const h=S.homework.find(x=>x.id===d.hwdone);if(!h)return;h.done=h.done.filter(x=>x!==d.hd);if(t.checked)h.done=[...h.done,d.hd].sort();save();render();return toast(t.checked?'Done: '+h.title:'Back on the list')}
+  const f=t.closest&&t.closest('form[data-form=hw],form[data-form=score]');if(!f)return;delete f.dataset.over;const b=f.querySelector('.ferr');if(b)b.hidden=true;
+  // Fill in the usual total once the kid and test are known.
+  if(f.dataset.form==='score'&&(t.name==='exam'||t.name==='kid')&&!f.elements.max.value){const m=lastMax(f.elements.kid.value,f.elements.exam.value);if(m)f.elements.max.value=m}
+});
+// Slide or tap on a score chart to read each result under it.
+function trPick(ev){const svg=ev.target.closest&&ev.target.closest('svg.trend');if(!svg)return;const card=svg.closest('[data-tr]'),g=trNow[card.dataset.tr];if(!g)return;
+  const box=svg.getBoundingClientRect(),x=(ev.clientX-box.left)/box.width*340,cs=[...svg.querySelectorAll('circle')];let bi=0,bd=1e9;cs.forEach((c,i)=>{const dd=Math.abs(+c.getAttribute('cx')-x);if(dd<=bd){bd=dd;bi=i}});
+  cs.forEach((c,i)=>c.setAttribute('r',i===bi?6:4.5));const l=svg.querySelector('.cross'),cx=cs[bi].getAttribute('cx');l.setAttribute('x1',cx);l.setAttribute('x2',cx);card.querySelector('.trp').innerHTML=ptTxt(g.pts[bi])}
+document.addEventListener('pointermove',trPick);document.addEventListener('pointerdown',trPick);
 document.addEventListener('input',ev=>{if(ev.target.id==='paste')pasteText=ev.target.value});
 setInterval(()=>{if(document.visibilityState==='visible')syncPull()},5*60e3);
-boot();
+boot();showTab();
 }
